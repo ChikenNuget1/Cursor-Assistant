@@ -1,0 +1,81 @@
+using CursorAssistant.Core;
+using CursorAssistant.Security.Tools;
+
+namespace CursorAssistant.Security.Policy;
+
+/// <summary>Built-in defaults, used when no trusted policy file is installed.</summary>
+public static class DefaultPolicy
+{
+    public const string EmergencyStopHotkey = "Ctrl+Alt+Backspace";
+
+    /// <summary>
+    /// Programs that can never be launched or targeted, whatever the policy says: the assistant's own
+    /// processes and the Windows components that grant elevation or handle credentials.
+    /// </summary>
+    public static IReadOnlySet<string> HardBlockedApplications { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "cursorassistant", "cursorassistant.app", "cursorassistant.agent",
+        "consent", "credentialuibroker", "lsass", "winlogon", "logonui", "userinit", "secpol", "gpedit",
+    };
+
+    /// <summary>Shells, script hosts, and system configuration tools. Removable only by an administrator's policy.</summary>
+    public static IReadOnlyList<string> BlockedApplications { get; } =
+    [
+        "cmd", "powershell", "pwsh", "powershell_ise", "wt", "windowsterminal", "conhost", "bash", "wsl",
+        "wscript", "cscript", "mshta", "rundll32", "regsvr32", "regedit", "reg", "mmc", "msiexec",
+        "schtasks", "taskschd", "sc", "netsh", "bcdedit", "wmic", "msconfig", "control", "certmgr",
+        "systemsettings", "taskmgr",
+    ];
+
+    public static PolicyDocument Create()
+    {
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+        return new PolicyDocument
+        {
+            SchemaVersion = 1,
+            MaximumMode = OperatingMode.Operator,
+            StartupMode = OperatingMode.Companion,
+            EnabledTools = [.. ToolCatalog.All.Where(t => t != ToolCatalog.DeleteFile).Select(t => t.Name)],
+            ReadRoots = [profile],
+            WriteRoots =
+            [
+                Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Path.Combine(profile, "Downloads"),
+            ],
+            DeniedRoots =
+            [
+                Path.Combine(profile, ".ssh"),
+                Path.Combine(profile, ".aws"),
+                Path.Combine(profile, ".azure"),
+                Path.Combine(profile, ".gnupg"),
+                Path.Combine(profile, ".kube"),
+                Path.Combine(profile, ".docker"),
+                Path.Combine(profile, ".config"),
+                Path.Combine(roaming, "Microsoft", "Credentials"),
+                Path.Combine(local, "Microsoft", "Credentials"),
+                Path.Combine(roaming, "Microsoft", "Protect"),
+                Path.Combine(local, "Microsoft", "Vault"),
+                Path.Combine(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "Startup"),
+                Path.Combine(local, "Google", "Chrome", "User Data"),
+                Path.Combine(local, "Microsoft", "Edge", "User Data"),
+                Path.Combine(local, "BraveSoftware", "Brave-Browser", "User Data"),
+                Path.Combine(roaming, "Mozilla", "Firefox", "Profiles"),
+            ],
+            AllowedApplications = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["notepad"] = "notepad.exe",
+                ["calculator"] = "calc.exe",
+                ["paint"] = "mspaint.exe",
+            },
+            BlockedApplications = [.. BlockedApplications],
+            AllowedUrlSchemes = ["https", "http"],
+            AllowPrivateNetworkUrls = false,
+            AutoApproveSensitiveInOperatorMode = false,
+            EmergencyStopHotkey = EmergencyStopHotkey,
+        };
+    }
+}
