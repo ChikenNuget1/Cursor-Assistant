@@ -1,0 +1,34 @@
+# Working in this repository
+
+Cursor Assistant: a Windows desktop AI companion (C# / .NET 10 / WPF). Read `docs/ARCHITECTURE.md`
+and `docs/SECURITY.md` before changing anything in `src/CursorAssistant.Security` or adding a tool.
+
+## Git workflow
+
+- Never commit or push directly to `main`. Create a branch for every change
+  (`feature/<topic>`, `fix/<topic>`, `docs/<topic>`), commit there, and merge through a pull request.
+- Keep commits focused, with conventional prefixes (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
+- Push only when asked.
+
+## Commands
+
+```powershell
+dotnet build CursorAssistant.slnx
+dotnet test CursorAssistant.slnx
+dotnet run --project src/CursorAssistant.App -- --demo
+```
+
+Warnings are errors. The WPF project strips `System.IO` from implicit usings; add `using System.IO;`
+where needed.
+
+## Security invariants (do not break)
+
+- Every agent action goes through `ActionGateway`; executors only receive `ValidatedAction`.
+- Tools are compiled into `ToolCatalog`. Never add a tool that reads or changes modes, policy,
+  permissions, the tool list, model/provider settings, updates, logs, or the emergency stop.
+- `ModeController.SetByUser` and `EmergencyStop.ResumeByUser` are called only from trusted UI
+  (companion menu, tray, settings), never from anything reachable by the agent.
+- Policy loading may only fail towards less authority (safe mode = Companion only).
+- Resource arguments are canonicalized by their guard before any check; executors use the canonical
+  value, never the raw text.
+- Security changes need tests in `tests/CursorAssistant.Tests/Security`.

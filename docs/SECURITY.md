@@ -61,9 +61,20 @@ Copy-Item .\docs\policy.sample.json "$env:ProgramData\CursorAssistant\policy.jso
 icacls "$env:ProgramData\CursorAssistant" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"
 ```
 
-(`S-1-5-32-544` is Administrators, `S-1-5-18` is SYSTEM, `S-1-5-32-545` is Users.) The app refuses
-to load the file if the current user can write to it or its directory, and falls back to the
-built-in defaults with a visible warning.
+(`S-1-5-32-544` is Administrators, `S-1-5-18` is SYSTEM, `S-1-5-32-545` is Users.)
+
+Loading is designed so that tampering can only reduce what the assistant may do:
+
+| Situation | Result |
+|---|---|
+| No policy file | Built-in defaults |
+| File only an administrator can change, and valid | That file |
+| File the current user can change (for example, planted by something the assistant drove) | Ignored; Companion mode only, with a visible warning |
+| File present but invalid (unknown fields, unknown tools, bad paths, bad hotkey) | Ignored; Companion mode only, with a visible warning |
+
+Some protections are merged in by code and cannot be removed by any policy: the assistant's own
+directories are always denied, its own processes plus UAC and credential prompts are always blocked,
+and URL schemes other than http and https are never allowed.
 
 ## Known gaps (tracked in the roadmap)
 

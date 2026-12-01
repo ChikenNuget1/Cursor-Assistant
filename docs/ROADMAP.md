@@ -28,10 +28,11 @@ The first demonstrable version shows the whole concept end to end, thinly:
       permission controller, mode ceiling, emergency stop, hash-chained audit log, sealed gateway
 - [x] Trusted, non-activating confirmation dialog
 - [x] First executors: `companion.say`, `screen.active_window`, `browser.open_url`, `app.launch`
-- [x] Debug-only "simulate agent request" menu demonstrating allow, confirm, and deny paths
+- [x] "Test the permission controller" menu: real gateway requests showing allow, confirm, and deny
+- [x] `--demo` showcase: every state, the cursor tour across monitors, and an approval preview
 
-**Milestone M1:** the app runs, the companion is visible and responsive on every monitor, and the
-security tests pass.
+**Milestone M1 (reached):** the app runs, the companion renders and animates, the emergency stop
+hotkey works, and the security tests pass.
 
 ### Phase 2: Voice and conversation
 - `CursorAssistant.Agent` process; named-pipe protocol (request tool / say / set state only)

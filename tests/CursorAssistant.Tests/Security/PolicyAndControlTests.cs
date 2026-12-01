@@ -105,6 +105,27 @@ public sealed class PolicyLoaderTests : IDisposable
         Assert.Equal(_env.Locations.SelfProtectedRoots, policy.ProtectedRoots);
     }
 
+    [Fact]
+    public void The_documented_sample_policy_is_valid_and_matches_the_defaults()
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, TrustedLocations.SolutionFileName)))
+        {
+            dir = Path.GetDirectoryName(dir);
+        }
+
+        Assert.NotNull(dir);
+        string json = File.ReadAllText(Path.Combine(dir, "docs", "policy.sample.json"));
+
+        Assert.True(PolicyLoader.TryParse(json, out PolicyDocument? sample, out string? error), error);
+        PolicyDocument defaults = DefaultPolicy.Create();
+        Assert.Equal(defaults.EnabledTools, sample.EnabledTools);
+        Assert.Equal(defaults.BlockedApplications, sample.BlockedApplications);
+        Assert.Equal(defaults.AllowedApplications.OrderBy(p => p.Key), sample.AllowedApplications.OrderBy(p => p.Key));
+        Assert.Equal(defaults.DeniedRoots.Count, sample.DeniedRoots.Count);
+        Assert.Equal(defaults.EmergencyStopHotkey, sample.EmergencyStopHotkey);
+    }
+
     private sealed class TrustAll : IFileTrustInspector
     {
         public bool CanCurrentUserWriteFile(string path) => false;

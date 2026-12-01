@@ -273,8 +273,9 @@ need elevation. The app refuses to grant more than Companion mode if started ele
 ### 7.6 Self-protection while running from source
 In development the binaries, source, and any policy file are writable by the user, and therefore by
 anything the assistant can drive through the GUI. Tool-level path checks deny them, but **the hard
-guarantee only exists in the installed layout** (Program Files + ACL-protected ProgramData). The app
-reports when its policy is user-writable and refuses to load it in that case.
+guarantee only exists in the installed layout** (Program Files + ACL-protected ProgramData). A policy
+file the user can write is treated as untrusted: the app ignores it, warns, and allows Companion mode
+only, so planting a policy can never add authority.
 
 ### 7.7 Audit log tamper resistance
 The audit log is hash-chained, which detects naive edits but not an attacker who rewrites the whole
