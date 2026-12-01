@@ -58,6 +58,16 @@ public sealed record WindowSnapshot(
     bool IsFullscreen)
 {
     public string Describe() =>
-        $"\"{(Title.Length == 0 ? "(untitled)" : Title)}\" ({ProcessName}) on {MonitorDevice}" +
+        $"\"{(Title.Length == 0 ? "(untitled)" : Title)}\" ({ProcessName}) on {MonitorNames.Friendly(MonitorDevice)}" +
         (IsFullscreen ? ", fullscreen" : string.Empty);
+}
+
+public static class MonitorNames
+{
+    /// <summary>Turns <c>\\.\DISPLAY2</c> into <c>display 2</c>.</summary>
+    public static string Friendly(string deviceName)
+    {
+        string digits = new([.. deviceName.Where(char.IsAsciiDigit)]);
+        return digits.Length > 0 ? $"display {digits}" : deviceName;
+    }
 }

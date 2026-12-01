@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- WinForms is used only for the notification-area icon. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>CursorAssistant</AssemblyName>
+    <!-- WFO0003 asks WinForms apps to set DPI mode in code; this is a WPF app whose per-monitor-v2
+         awareness must be declared in the manifest before any window exists. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <RootNamespace>CursorAssistant.App</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Keep WPF and WinForms types from colliding; WinForms is referenced explicitly where used. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CursorAssistant.Core\CursorAssistant.Core.csproj" />
+    <ProjectReference Include="..\CursorAssistant.Security\CursorAssistant.Security.csproj" />
+  </ItemGroup>
+
+</Project>

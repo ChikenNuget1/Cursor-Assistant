@@ -1,0 +1,109 @@
+<UserControl x:Class="CursorAssistant.App.Companion.OrbAppearance"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="120" Height="120">
+    <UserControl.Resources>
+        <Style x:Key="Badge" TargetType="Border">
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="5,0,5,1" />
+            <Setter Property="Margin" Value="1.5,0" />
+            <Setter Property="BorderBrush" Value="#55FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style x:Key="BadgeText" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="8.5" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- Soft glow -->
+        <Ellipse x:Name="Glow" Width="112" Height="112" Opacity="0.85" IsHitTestVisible="False">
+            <Ellipse.Fill>
+                <RadialGradientBrush>
+                    <GradientStop x:Name="GlowStop" Color="#806C8CFF" Offset="0.42" />
+                    <GradientStop Color="#006C8CFF" Offset="1" />
+                </RadialGradientBrush>
+            </Ellipse.Fill>
+        </Ellipse>
+
+        <!-- Activity ring -->
+        <Ellipse x:Name="Ring" Width="86" Height="86" StrokeThickness="2.5" Opacity="0.55"
+                 IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5">
+            <Ellipse.Stroke>
+                <SolidColorBrush x:Name="RingBrush" Color="#FF4256D6" />
+            </Ellipse.Stroke>
+            <Ellipse.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="RingScale" />
+                    <RotateTransform x:Name="RingRotate" />
+                </TransformGroup>
+            </Ellipse.RenderTransform>
+        </Ellipse>
+
+        <!-- Orbiting satellite (browsing) -->
+        <Grid x:Name="Satellite" Width="100" Height="100" Opacity="0" IsHitTestVisible="False"
+              RenderTransformOrigin="0.5,0.5">
+            <Grid.RenderTransform>
+                <RotateTransform x:Name="SatelliteRotate" />
+            </Grid.RenderTransform>
+            <Ellipse Width="11" Height="11" VerticalAlignment="Top" HorizontalAlignment="Center" Fill="White">
+                <Ellipse.Effect>
+                    <DropShadowEffect Color="#FF38BDF8" BlurRadius="8" ShadowDepth="0" />
+                </Ellipse.Effect>
+            </Ellipse>
+        </Grid>
+
+        <!-- Core: the only interactive part -->
+        <Grid x:Name="Core" Width="66" Height="66" Background="Transparent" Cursor="Hand"
+              RenderTransformOrigin="0.5,0.5" ToolTipService.IsEnabled="False">
+            <Grid.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="CoreScale" />
+                    <TranslateTransform x:Name="CoreShift" />
+                </TransformGroup>
+            </Grid.RenderTransform>
+            <Ellipse>
+                <Ellipse.Fill>
+                    <RadialGradientBrush GradientOrigin="0.35,0.3" Center="0.45,0.4" RadiusX="0.7" RadiusY="0.7">
+                        <GradientStop Color="#FFFFFFFF" Offset="0" />
+                        <GradientStop x:Name="CoreMid" Color="#FF9DB2FF" Offset="0.35" />
+                        <GradientStop x:Name="CoreEdge" Color="#FF4256D6" Offset="1" />
+                    </RadialGradientBrush>
+                </Ellipse.Fill>
+            </Ellipse>
+            <Ellipse Margin="3" StrokeThickness="1" Stroke="#40FFFFFF" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,2,0,0">
+                <Ellipse Width="7" Height="11" Fill="#E6161A33" Margin="0,0,9,0" RenderTransformOrigin="0.5,0.5">
+                    <Ellipse.RenderTransform>
+                        <ScaleTransform x:Name="LeftEyeScale" />
+                    </Ellipse.RenderTransform>
+                </Ellipse>
+                <Ellipse Width="7" Height="11" Fill="#E6161A33" RenderTransformOrigin="0.5,0.5">
+                    <Ellipse.RenderTransform>
+                        <ScaleTransform x:Name="RightEyeScale" />
+                    </Ellipse.RenderTransform>
+                </Ellipse>
+            </StackPanel>
+        </Grid>
+
+        <!-- Indicators -->
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                    Margin="0,0,0,2" IsHitTestVisible="False">
+            <Border x:Name="MicBadge" Style="{StaticResource Badge}" Background="#F0DC2626" Visibility="Collapsed">
+                <TextBlock Style="{StaticResource BadgeText}" Text="MIC" />
+            </Border>
+            <Border x:Name="ScreenBadge" Style="{StaticResource Badge}" Background="#F02563EB" Visibility="Collapsed">
+                <TextBlock Style="{StaticResource BadgeText}" Text="SCREEN" />
+            </Border>
+            <Border x:Name="StopBadge" Style="{StaticResource Badge}" Background="#F0991B1B" Visibility="Collapsed">
+                <TextBlock Style="{StaticResource BadgeText}" Text="STOPPED" />
+            </Border>
+            <Border x:Name="ModeBadge" Style="{StaticResource Badge}" Background="#F0B45309" Visibility="Collapsed">
+                <TextBlock x:Name="ModeText" Style="{StaticResource BadgeText}" Text="CO-PILOT" />
+            </Border>
+        </StackPanel>
+    </Grid>
+</UserControl>
