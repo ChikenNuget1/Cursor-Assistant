@@ -1,0 +1,86 @@
+# Security model
+
+The assistant can operate the user's computer. It cannot manage its own authority. This document
+describes what that means, how it is enforced, and what is not yet enforced.
+
+## Principals
+
+| Principal | Trust | Can grant authority? |
+|---|---|---|
+| The user, through the broker's own UI (tray, companion menu, confirmation dialog, settings) | Trusted | Yes |
+| Administrator, through the protected policy file | Trusted | Yes (sets the ceiling) |
+| The AI model and the agent process | Untrusted | No |
+| Web pages, documents, files, screen contents, tool output | Untrusted data | No |
+
+Instructions found in untrusted content are data. No tool exists through which the model could act
+on an instruction to change permissions, so obeying one is not possible, only attempting a denied
+request (which is logged).
+
+## Self-preservation boundary
+
+The agent cannot do any of the following. For each, the enforcement is listed; prompt instructions
+are never the enforcement.
+
+| Forbidden | Enforcement |
+|---|---|
+| Modify its source, binaries, or updates | Install and source directories are self-protected roots in `PathGuard` (non-removable); installed binaries are admin-writable only; launching shells and script hosts is blocked by default |
+| Change its system instructions, model, or provider settings | Held by the broker's model gateway; no tool reads or writes them |
+| Change its policy, tool allowlist, or permission boundaries | `policy.json` lives in an admin-only directory; a user-writable policy file is refused; the policy directory is a self-protected root; `ToolCatalog` is compiled code; `ActionGateway` is sealed after startup |
+| Change its operating mode or approve its own prompts | `ModeController` and the confirmation dialog are only reachable from broker UI; input executors refuse broker windows; no pipe verb exists for either |
+| Disable the emergency stop | The hotkey is registered by the broker from the protected policy; the broker can kill the agent process; e-stop state can only be reset from broker UI |
+| Create a tool and use it | No runtime registration path exists after `Seal()`; unknown tool names are denied |
+| Alter security logs | The audit directory is a self-protected root; entries are hash-chained (see limitations) |
+
+## Layers of enforcement
+
+1. **No capability.** The agent's only interface is `IActionGateway` (and, in Phase 2, a pipe with
+   three verbs). Authority-changing operations are absent, not merely refused.
+2. **Permission controller.** Every request is checked against the compiled tool catalog and the
+   policy. Paths are canonicalized (full path, junction and symlink resolution through
+   `GetFinalPathNameByHandle`, 8.3 expansion, traversal collapse) before comparing with roots;
+   alternate data streams, device paths, UNC paths, reserved names, wildcards, and control characters
+   are refused outright. URLs must be http(s), carry no credentials, and by default not point at
+   loopback, private, link-local, or single-label hosts.
+3. **Trusted confirmation.** Sensitive actions need a click in the broker's own dialog, which shows
+   the canonical arguments. Destructive actions always need confirmation, regardless of policy.
+4. **Operating system.** Protected files are admin-writable only; changes need UAC on the secure
+   desktop. The broker never runs elevated. In Phase 2 the agent runs under a restricted
+   (low-integrity) token, so Windows itself blocks writes and window input from it.
+5. **Kill switch.** The emergency stop cancels in-flight actions immediately, denies all further
+   requests until the user resumes, and (Phase 2) terminates the agent process.
+6. **Fail safe.** Any unhandled exception in the broker engages the emergency stop.
+
+## Installing a protected policy
+
+The app works with built-in defaults. To customize the policy, an administrator creates it in a
+location only administrators can write. From an elevated PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Force "$env:ProgramData\CursorAssistant"
+Copy-Item .\docs\policy.sample.json "$env:ProgramData\CursorAssistant\policy.json"
+icacls "$env:ProgramData\CursorAssistant" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"
+```
+
+(`S-1-5-32-544` is Administrators, `S-1-5-18` is SYSTEM, `S-1-5-32-545` is Users.) The app refuses
+to load the file if the current user can write to it or its directory, and falls back to the
+built-in defaults with a visible warning.
+
+## Known gaps (tracked in the roadmap)
+
+* **Running from source:** source and binaries are user-writable. Path checks deny them to tools, but
+  a GUI-driving agent with a terminal could bypass that. Input and terminal tools do not exist yet;
+  when they arrive (Phases 4 and 6) shells are blocked by default and the hard boundary is the
+  installed layout.
+* **GUI equivalence:** once input tools exist, any app the agent may drive is a capability. A file
+  manager can delete files without passing through `PathGuard`. Per-application input allowlists
+  (Phase 4) and the OS ACL boundary are the controls; path checks alone are not sufficient.
+* **Hard links:** a hard link to a protected file inside an allowed directory cannot be detected from
+  its path. File executors (Phase 6) will refuse to write files whose link count is above one and
+  will re-verify the final path from the opened handle.
+* **Audit log:** hash chaining is tamper-evident only against partial edits. A separate service
+  account is planned (Phase 8).
+* **Injected input into the confirmation dialog** from another user-level process: injected-input
+  rejection is planned (Phase 4).
+* **DNS rebinding:** hostnames are not resolved before opening; a public hostname resolving to a
+  private address is not caught. Opening a page in the user's browser does not grant the agent the
+  response, which limits impact.
