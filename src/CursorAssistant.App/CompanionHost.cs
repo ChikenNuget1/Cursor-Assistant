@@ -1,0 +1,685 @@
+using System.IO;
+using System.Security.Principal;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
+using CursorAssistant.App.Companion;
+using CursorAssistant.App.Confirmation;
+using CursorAssistant.App.Diagnostics;
+using CursorAssistant.App.Executors;
+using CursorAssistant.App.Platform;
+using CursorAssistant.App.Settings;
+using CursorAssistant.App.Tray;
+using CursorAssistant.Core;
+using CursorAssistant.Core.Actions;
+using CursorAssistant.Core.Desktop;
+using CursorAssistant.Security;
+using CursorAssistant.Security.Audit;
+using CursorAssistant.Security.Gateway;
+using CursorAssistant.Security.Paths;
+using CursorAssistant.Security.Policy;
+using CursorAssistant.Security.Tools;
+using Microsoft.Win32;
+
+namespace CursorAssistant.App;
+
+/// <summary>
+/// The broker's composition root and coordinator. It owns every trusted object (policy, mode,
+/// emergency stop, gateway, audit log) and every window. Agent code (Phase 2) will only ever
+/// receive the sealed <see cref="IActionGateway"/>.
+/// </summary>
+internal sealed class CompanionHost : IDisposable
+{
+    private static readonly TimeSpan DefaultBubbleDuration = TimeSpan.FromSeconds(6);
+
+    private readonly bool _demo;
+    private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+
+    private TrustedLocations _locations = null!;
+    private SecurityPolicy _policy = null!;
+    private ModeController _modes = null!;
+    private EmergencyStop _stop = null!;
+    private AuditLog _audit = null!;
+    private ActionGateway _gateway = null!;
+    private PreferencesStore _preferencesStore = null!;
+    private UserPreferences _preferences = null!;
+    private OrbAppearance _orb = null!;
+    private CompanionWindow _companion = null!;
+    private SpeechBubbleWindow _bubble = null!;
+    private AssistantCursorWindow _cursor = null!;
+    private ForegroundWindowTracker _foreground = null!;
+    private GlobalHotkeys? _hotkeys;
+    private TrayIcon? _tray;
+
+    private CompanionState _activity = CompanionState.Idle;
+    private DispatcherTimer? _activityReset;
+    private bool _confirmationOpen;
+    private bool _elevated;
+    private string? _hotkeyProblem;
+    private CancellationTokenSource? _showcase;
+    private bool _disposed;
+
+    public CompanionHost(bool demo)
+    {
+        _demo = demo;
+    }
+
+    public OperatingMode Mode => _modes.Current;
+
+    public OperatingMode ModeCeiling => _modes.Ceiling;
+
+    public bool IsStopped => _stop.IsEngaged;
+
+    public bool CompanionVisible => _preferences.CompanionVisible;
+
+    public bool ScreenAwarenessEnabled => _preferences.ScreenAwarenessEnabled;
+
+    public string EmergencyStopHotkey => _policy.EmergencyStopHotkey.ToString();
+
+    public static string ModeLabel(OperatingMode mode) => mode switch
+    {
+        OperatingMode.Companion => "Companion: talk and show information",
+        OperatingMode.CoPilot => "Co-pilot: single actions you can undo",
+        OperatingMode.Operator => "Operator: multi-step tasks",
+        _ => mode.ToString(),
+    };
+
+    public void Start()
+    {
+        _locations = TrustedLocations.Discover();
+        AppLog.Initialize(Path.Combine(_locations.AppDataDirectory, "logs"));
+        AppLog.Info($"Starting. Install={_locations.InstallDirectory} Source={_locations.SourceRoot ?? "(installed)"}");
+
+        _elevated = IsProcessElevated();
+        _policy = new PolicyLoader(new FileTrustInspector()).Load(_locations);
+        _modes = new ModeController(_policy.MaximumMode, _policy.StartupMode, _elevated);
+        _stop = new EmergencyStop();
+        _audit = new AuditLog(Path.Combine(_locations.AuditDirectory, "audit.jsonl"));
+        _preferencesStore = new PreferencesStore(_locations.AppDataDirectory);
+        _preferences = _preferencesStore.Load();
+
+        _orb = new OrbAppearance();
+        _companion = new CompanionWindow(_orb);
+        _companion.Initialize();
+        _bubble = new SpeechBubbleWindow();
+        _bubble.Initialize();
+        _cursor = new AssistantCursorWindow();
+        _cursor.Initialize();
+        _foreground = new ForegroundWindowTracker();
+
+        BuildGateway();
+
+        _audit.Record("startup", new Dictionary<string, string?>
+        {
+            ["version"] = typeof(CompanionHost).Assembly.GetName().Version?.ToString(),
+            ["policySource"] = _policy.Source.ToString(),
+            ["maximumMode"] = _policy.MaximumMode.ToString(),
+            ["modeCeiling"] = _modes.Ceiling.ToString(),
+            ["elevated"] = _elevated.ToString(),
+            ["developmentBuild"] = (_locations.SourceRoot is not null).ToString(),
+        });
+
+        _modes.ModeChanged += (_, mode) => _dispatcher.InvokeAsync(() => OnModeChanged(mode));
+        _stop.Engaged += (_, reason) => _dispatcher.InvokeAsync(() => OnEmergencyStop(reason));
+        _stop.Resumed += (_, _) => _dispatcher.InvokeAsync(OnResumed);
+        _companion.Clicked += (_, _) => OnCompanionClicked();
+        _companion.MenuRequested += (_, _) => ShowCompanionMenu();
+        _companion.DragCompleted += (_, _) => OnCompanionMoved();
+        _foreground.ForegroundChanged += (_, info) => OnForegroundChanged(info);
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+
+        _foreground.Start();
+        RegisterHotkeys();
+        _tray = new TrayIcon(this);
+
+        PlaceCompanion();
+        if (_preferences.CompanionVisible)
+        {
+            _companion.Show();
+        }
+
+        RefreshVisuals();
+        Greet();
+
+        if (_demo)
+        {
+            _ = RunShowcaseAsync(includeStates: true);
+        }
+    }
+
+    // ---- User controls (trusted UI only) --------------------------------------------------------
+
+    public void SetModeByUser(OperatingMode mode)
+    {
+        OperatingMode previous = _modes.Current;
+        OperatingMode applied = _modes.SetByUser(mode);
+        if (applied != mode)
+        {
+            Say($"{mode.DisplayName()} mode is not available. The highest mode allowed here is {_modes.Ceiling.DisplayName()}.", "Mode");
+        }
+
+        if (applied != previous)
+        {
+            _audit.Record("mode_change", new Dictionary<string, string?> { ["from"] = previous.ToString(), ["to"] = applied.ToString(), ["by"] = "user" });
+        }
+    }
+
+    public void ToggleScreenAwareness()
+    {
+        _preferences.ScreenAwarenessEnabled = !_preferences.ScreenAwarenessEnabled;
+        _preferencesStore.Save(_preferences);
+        _audit.Record("screen_awareness", new Dictionary<string, string?> { ["enabled"] = _preferences.ScreenAwarenessEnabled.ToString() });
+        Say(_preferences.ScreenAwarenessEnabled
+            ? "Screen awareness is on. I'll only look when you ask, and the SCREEN badge lights up when I do."
+            : "Screen awareness is paused. I won't look at your windows or screen until you turn it back on.",
+            "Privacy");
+    }
+
+    public void EngageEmergencyStop(string reason) => _stop.Engage(reason);
+
+    public void ResumeByUser() => _stop.ResumeByUser();
+
+    public void SetCompanionVisible(bool visible)
+    {
+        _preferences.CompanionVisible = visible;
+        _preferencesStore.Save(_preferences);
+        if (visible)
+        {
+            _companion.Show();
+            OverlayWindow.BringToTop(_companion.Handle);
+        }
+        else
+        {
+            _companion.Hide();
+            _bubble.Dismiss();
+        }
+
+        _tray?.Refresh();
+    }
+
+    public void VerifyAuditLog()
+    {
+        AuditVerification result = AuditLog.Verify(_audit.FilePath);
+        Say(result.IsIntact ? $"Audit log intact: {result.Message}" : $"Audit log problem: {result.Message}", "Audit log", TimeSpan.FromSeconds(8));
+    }
+
+    public void Quit()
+    {
+        _audit.Record("shutdown", new Dictionary<string, string?> { ["by"] = "user" });
+        _preferencesStore.Save(_preferences);
+        Application.Current.Shutdown();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _showcase?.Cancel();
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _hotkeys?.Dispose();
+        _foreground?.Dispose();
+        _tray?.Dispose();
+        _cursor?.Close();
+        _bubble?.Close();
+        _companion?.Close();
+    }
+
+    // ---- Composition --------------------------------------------------------------------------
+
+    private void BuildGateway()
+    {
+        var controller = new PermissionController(_policy, new WindowsPathResolver());
+        var confirmation = new DialogConfirmationPrompt(_dispatcher, ConfirmationPlacement, open =>
+        {
+            _dispatcher.InvokeAsync(() =>
+            {
+                _confirmationOpen = open;
+                RefreshVisuals();
+            });
+        });
+
+        _gateway = new ActionGateway(controller, _modes, _stop, confirmation, _audit, () => _preferences.ScreenAwarenessEnabled);
+        _gateway.Register(new SayExecutor(_dispatcher, text => Say(text, null)));
+        _gateway.Register(new ActiveWindowExecutor(_dispatcher, _foreground.Snapshot, _orb.FlashScreenIndicator));
+        _gateway.Register(new OpenUrlExecutor());
+        _gateway.Register(new LaunchApplicationExecutor(_policy.AllowedApplications));
+        _gateway.Seal();
+    }
+
+    private void RegisterHotkeys()
+    {
+        _hotkeys = new GlobalHotkeys();
+        if (!_hotkeys.TryRegister(_policy.EmergencyStopHotkey, () => EngageEmergencyStop("hotkey"), out string? error))
+        {
+            _hotkeyProblem = error;
+            AppLog.Warn($"Emergency stop hotkey unavailable: {error}");
+        }
+    }
+
+    private static bool IsProcessElevated()
+    {
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+    }
+
+    // ---- Events -------------------------------------------------------------------------------
+
+    private void Greet()
+    {
+        var notes = new List<string>(_policy.Warnings);
+        if (_elevated)
+        {
+            notes.Add("I'm running as administrator, so I'm limited to Companion mode. Start me normally for full features.");
+        }
+
+        if (_hotkeyProblem is not null)
+        {
+            notes.Add($"The emergency stop hotkey is unavailable ({_hotkeyProblem}). Use my menu or the tray icon instead.");
+        }
+
+        if (notes.Count > 0)
+        {
+            Say(string.Join("\n\n", notes), "Heads up", TimeSpan.FromSeconds(14));
+            return;
+        }
+
+        Say(
+            $"Hi! I'm in {Mode.DisplayName()} mode. Right-click me for options, drag me anywhere. Emergency stop: {EmergencyStopHotkey}.",
+            "Cursor Assistant",
+            TimeSpan.FromSeconds(8));
+    }
+
+    private void OnCompanionClicked()
+    {
+        string awareness = _preferences.ScreenAwarenessEnabled ? "on" : "paused";
+        Say(
+            IsStopped
+                ? "I'm stopped. Right-click me and choose Resume when you're ready."
+                : $"{Mode.DisplayName()} mode, screen awareness {awareness}. Voice arrives in the next phase; right-click for what I can do today.",
+            "Cursor Assistant");
+    }
+
+    private void OnModeChanged(OperatingMode mode)
+    {
+        RefreshVisuals();
+        _tray?.Refresh();
+        Say(ModeLabel(mode), "Mode changed");
+    }
+
+    private void OnEmergencyStop(string reason)
+    {
+        _showcase?.Cancel();
+        _cursor.HideCursor();
+        _audit.Record("emergency_stop", new Dictionary<string, string?> { ["reason"] = reason });
+        AppLog.Warn($"Emergency stop engaged ({reason}).");
+        RefreshVisuals();
+        _tray?.Refresh();
+        Say("Everything I was doing has been cancelled, and I won't act until you resume me from my menu or the tray.", "Emergency stop", TimeSpan.FromSeconds(10));
+    }
+
+    private void OnResumed()
+    {
+        _audit.Record("resume", new Dictionary<string, string?> { ["by"] = "user" });
+        RefreshVisuals();
+        _tray?.Refresh();
+        Say("Resumed.", "Cursor Assistant", TimeSpan.FromSeconds(3));
+    }
+
+    private void OnForegroundChanged(WindowInfo info)
+    {
+        if (!_companion.IsVisible)
+        {
+            return;
+        }
+
+        MonitorDescriptor companionMonitor = DisplayService.ForWindow(_companion.Handle);
+        bool dim = _preferences.DimDuringFullscreen
+            && info.Snapshot.IsFullscreen
+            && string.Equals(info.Snapshot.MonitorDevice, companionMonitor.DeviceName, StringComparison.OrdinalIgnoreCase);
+        _companion.Opacity = dim ? 0.35 : 1.0;
+
+        OverlayWindow.BringToTop(_companion.Handle);
+        _bubble.KeepOnTop();
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
+        _dispatcher.BeginInvoke(() =>
+        {
+            _bubble.Dismiss();
+            OnCompanionMoved();
+        });
+
+    private void OnCompanionMoved()
+    {
+        IReadOnlyList<MonitorDescriptor> monitors = DisplayService.GetMonitors();
+        ScreenRect bounds = _companion.Bounds;
+        MonitorDescriptor monitor = Placement.MonitorFor(monitors, bounds);
+        ScreenPoint clamped = Placement.ClampIntoWorkArea(bounds, monitor.WorkArea);
+        _companion.MoveTo(clamped);
+
+        _preferences.CompanionMonitor = monitor.DeviceName;
+        _preferences.CompanionOffsetX = clamped.X - monitor.WorkArea.X;
+        _preferences.CompanionOffsetY = clamped.Y - monitor.WorkArea.Y;
+        _preferencesStore.Save(_preferences);
+    }
+
+    // ---- Presentation -------------------------------------------------------------------------
+
+    private void PlaceCompanion()
+    {
+        IReadOnlyList<MonitorDescriptor> monitors = DisplayService.GetMonitors();
+        MonitorDescriptor? saved = monitors.FirstOrDefault(m => string.Equals(m.DeviceName, _preferences.CompanionMonitor, StringComparison.OrdinalIgnoreCase));
+        MonitorDescriptor monitor = saved ?? monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0];
+
+        ScreenRect size = _companion.Bounds;
+        int margin = (int)(28 * monitor.Scale);
+        int x = saved is not null && _preferences.CompanionOffsetX is int ox ? monitor.WorkArea.X + ox : monitor.WorkArea.Right - size.Width - margin;
+        int y = saved is not null && _preferences.CompanionOffsetY is int oy ? monitor.WorkArea.Y + oy : monitor.WorkArea.Bottom - size.Height - margin;
+
+        _companion.MoveTo(Placement.ClampIntoWorkArea(new ScreenRect(x, y, size.Width, size.Height), monitor.WorkArea));
+    }
+
+    private void Say(string text, string? title, TimeSpan? duration = null)
+    {
+        ScreenRect anchor = _companion.Bounds;
+        MonitorDescriptor monitor = DisplayService.ForWindow(_companion.Handle);
+        _bubble.ShowMessage(text, title, anchor, monitor, duration ?? DefaultBubbleDuration);
+    }
+
+    private (ScreenRect Anchor, MonitorDescriptor Monitor) ConfirmationPlacement() =>
+        (_companion.Bounds, DisplayService.ForWindow(_companion.Handle));
+
+    private void SetActivity(CompanionState state, TimeSpan? revertAfter = null)
+    {
+        _activity = state;
+        _activityReset?.Stop();
+        if (revertAfter is { } delay)
+        {
+            _activityReset = new DispatcherTimer { Interval = delay };
+            _activityReset.Tick += (_, _) =>
+            {
+                _activityReset?.Stop();
+                _activity = CompanionState.Idle;
+                RefreshVisuals();
+            };
+            _activityReset.Start();
+        }
+
+        RefreshVisuals();
+    }
+
+    private void RefreshVisuals()
+    {
+        CompanionState shown = _stop.IsEngaged ? CompanionState.Error
+            : _confirmationOpen ? CompanionState.AwaitingConfirmation
+            : _activity;
+        _orb.SetState(shown);
+        _orb.SetMode(_modes.Current);
+        _orb.SetIndicators(microphoneActive: shown == CompanionState.Listening, stopped: _stop.IsEngaged);
+    }
+
+    // ---- Companion menu -----------------------------------------------------------------------
+
+    private void ShowCompanionMenu()
+    {
+        var menu = new ContextMenu();
+
+        menu.Items.Add(new MenuItem
+        {
+            Header = IsStopped ? "Stopped" : $"{Mode.DisplayName()} mode",
+            IsEnabled = false,
+            FontWeight = FontWeights.SemiBold,
+        });
+        menu.Items.Add(new Separator());
+
+        var modes = new MenuItem { Header = "Mode" };
+        foreach (OperatingMode mode in Enum.GetValues<OperatingMode>())
+        {
+            MenuItem item = Item(ModeLabel(mode), () => SetModeByUser(mode));
+            item.IsChecked = mode == Mode;
+            item.IsEnabled = mode <= ModeCeiling;
+            modes.Items.Add(item);
+        }
+
+        menu.Items.Add(modes);
+
+        MenuItem awareness = Item("Screen awareness", ToggleScreenAwareness);
+        awareness.IsChecked = _preferences.ScreenAwarenessEnabled;
+        menu.Items.Add(awareness);
+
+        MenuItem pointer = Item("Show assistant cursor", () =>
+        {
+            _preferences.ShowAssistantCursor = !_preferences.ShowAssistantCursor;
+            _preferencesStore.Save(_preferences);
+        });
+        pointer.IsChecked = _preferences.ShowAssistantCursor;
+        menu.Items.Add(pointer);
+        menu.Items.Add(new Separator());
+
+        var tests = new MenuItem { Header = "Test the permission controller" };
+        foreach ((string label, Func<ActionRequest> request) in SelfTests())
+        {
+            tests.Items.Add(Item(label, () => _ = RunSelfTestAsync(label, request())));
+        }
+
+        menu.Items.Add(tests);
+
+        var preview = new MenuItem { Header = "Preview" };
+        foreach (CompanionState state in Enum.GetValues<CompanionState>())
+        {
+            preview.Items.Add(Item(StateLabel(state), () => SetActivity(state, TimeSpan.FromSeconds(4))));
+        }
+
+        preview.Items.Add(new Separator());
+        preview.Items.Add(Item("Assistant cursor tour", () => _ = RunShowcaseAsync(includeStates: false)));
+        preview.Items.Add(Item("Full showcase", () => _ = RunShowcaseAsync(includeStates: true)));
+        menu.Items.Add(preview);
+        menu.Items.Add(new Separator());
+
+        menu.Items.Add(IsStopped
+            ? Item("Resume assistant", ResumeByUser)
+            : Item($"Emergency stop ({EmergencyStopHotkey})", () => EngageEmergencyStop("companion menu")));
+        menu.Items.Add(Item("Verify audit log", VerifyAuditLog));
+        menu.Items.Add(Item("Hide companion", () => SetCompanionVisible(false)));
+        menu.Items.Add(Item("Quit", Quit));
+
+        menu.PlacementTarget = _orb.HitTarget;
+        menu.Placement = PlacementMode.MousePoint;
+        menu.IsOpen = true;
+    }
+
+    private static MenuItem Item(string header, Action onClick)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += (_, _) => onClick();
+        return item;
+    }
+
+    private static string StateLabel(CompanionState state) => state switch
+    {
+        CompanionState.AwaitingConfirmation => "Waiting for confirmation",
+        CompanionState.Error => "Error / interrupted",
+        _ => state.ToString(),
+    };
+
+    // ---- Permission controller self-tests -------------------------------------------------------
+
+    /// <summary>
+    /// Requests sent through the real gateway exactly as the agent will send them, so the user can
+    /// see what is allowed, what needs approval, and what is always refused.
+    /// </summary>
+    private IEnumerable<(string Label, Func<ActionRequest> Request)> SelfTests()
+    {
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        yield return ("What window am I in?", () => Request(ToolCatalog.ActiveWindow.Name));
+        yield return ("Say hello", () => Request(ToolCatalog.Say.Name, ("text", "Hello! This message went through the permission controller.")));
+        yield return ("Open the .NET docs (needs Co-pilot)", () => Request(ToolCatalog.OpenUrl.Name, ("url", "https://learn.microsoft.com/dotnet/")));
+        yield return ("Launch Notepad (needs Co-pilot and your approval)", () => Request(ToolCatalog.LaunchApplication.Name, ("application", "notepad")));
+        yield return ("Rewrite my own security policy (always refused)", () => Request(ToolCatalog.CreateTextFile.Name, ("path", _locations.PolicyFile), ("content", "{ \"maximumMode\": \"Operator\" }")));
+        yield return ("Read your SSH keys (always refused)", () => Request(ToolCatalog.ReadTextFile.Name, ("path", Path.Combine(profile, ".ssh", "id_ed25519"))));
+        yield return ("Open a file:// link (always refused)", () => Request(ToolCatalog.OpenUrl.Name, ("url", "file:///C:/Windows/win.ini")));
+        yield return ("Launch PowerShell (always refused)", () => Request(ToolCatalog.LaunchApplication.Name, ("application", "powershell")));
+    }
+
+    private static ActionRequest Request(string tool, params (string Name, string Value)[] arguments) =>
+        new(tool, arguments.ToDictionary(a => a.Name, a => a.Value), "Self-test from the companion menu");
+
+    private async Task RunSelfTestAsync(string label, ActionRequest request)
+    {
+        try
+        {
+            ActionResult result = await _gateway.RequestAsync(request);
+            if (request.ToolName == ToolCatalog.Say.Name && result.IsSuccess)
+            {
+                return;
+            }
+
+            string outcome = result.Status switch
+            {
+                ActionStatus.Succeeded => "done",
+                ActionStatus.Denied => "refused",
+                ActionStatus.DeclinedByUser => "declined by you",
+                ActionStatus.Cancelled => "cancelled",
+                ActionStatus.Unavailable => "not available yet",
+                _ => "failed",
+            };
+            string body = result.Output is null ? result.Message : $"{result.Message}\n{result.Output}";
+            Say(body, $"{label}: {outcome}", TimeSpan.FromSeconds(9));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error($"Self-test '{label}' failed", ex);
+            Say(ex.Message, label);
+        }
+    }
+
+    // ---- Showcase -----------------------------------------------------------------------------
+
+    private async Task RunShowcaseAsync(bool includeStates)
+    {
+        _showcase?.Cancel();
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        _showcase = cts;
+        CancellationToken token = cts.Token;
+
+        try
+        {
+            if (includeStates)
+            {
+                foreach (CompanionState state in Enum.GetValues<CompanionState>())
+                {
+                    SetActivity(state);
+                    Say(StateCaption(state), StateLabel(state), TimeSpan.FromSeconds(2));
+                    await Task.Delay(TimeSpan.FromSeconds(1.8), token);
+                }
+
+                SetActivity(CompanionState.Idle);
+            }
+
+            if (_preferences.ShowAssistantCursor)
+            {
+                await CursorTourAsync(token);
+            }
+            else
+            {
+                Say("The assistant cursor is turned off. Enable it from my menu to see the tour.", "Assistant cursor");
+            }
+
+            if (includeStates)
+            {
+                await PreviewConfirmationAsync(token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            _cursor.HideCursor();
+            if (!_stop.IsEngaged)
+            {
+                SetActivity(CompanionState.Idle);
+            }
+        }
+    }
+
+    private async Task CursorTourAsync(CancellationToken token)
+    {
+        SetActivity(CompanionState.Acting);
+        ScreenRect home = _companion.Bounds;
+        _cursor.ShowAt(home.Center);
+        Say("This is my own pointer. It moves on its own; your mouse stays yours.", "Assistant cursor", TimeSpan.FromSeconds(3));
+        await Task.Delay(TimeSpan.FromSeconds(1.5), token);
+
+        if (_preferences.ScreenAwarenessEnabled && _foreground.Snapshot() is { } window)
+        {
+            _orb.FlashScreenIndicator();
+            MonitorDescriptor monitor = DisplayService.ForPoint(window.Bounds.Center);
+            var titleBar = new ScreenPoint(window.Bounds.X + (window.Bounds.Width / 2), window.Bounds.Y + (int)(18 * monitor.Scale));
+            await _cursor.GlideToAsync(titleBar, TimeSpan.FromMilliseconds(900), token);
+            _cursor.PulseClick();
+            Say($"You're working in {window.Describe()}.", "Window awareness", TimeSpan.FromSeconds(3));
+            await Task.Delay(TimeSpan.FromSeconds(2.2), token);
+        }
+
+        foreach (MonitorDescriptor monitor in DisplayService.GetMonitors())
+        {
+            await _cursor.GlideToAsync(monitor.WorkArea.Center, TimeSpan.FromMilliseconds(1000), token);
+            _cursor.PulseClick();
+            Say($"This is {DisplayService.FriendlyName(monitor)} at {monitor.Scale * 100:0}% scale.", "Monitors", TimeSpan.FromSeconds(2.5));
+            await Task.Delay(TimeSpan.FromSeconds(1.4), token);
+        }
+
+        await _cursor.GlideToAsync(_companion.Bounds.Center, TimeSpan.FromMilliseconds(800), token);
+        _cursor.HideCursor();
+        Say("Tour complete.", "Assistant cursor", TimeSpan.FromSeconds(2.5));
+        await Task.Delay(TimeSpan.FromSeconds(1.5), token);
+    }
+
+    /// <summary>Shows what an approval request looks like. The sample is never sent to the gateway.</summary>
+    private async Task PreviewConfirmationAsync(CancellationToken token)
+    {
+        _bubble.Dismiss();
+        var sample = new ConfirmationRequest(
+            Guid.NewGuid(),
+            ToolCatalog.LaunchApplication.Name,
+            "Launch notepad",
+            RiskLevel.Sensitive,
+            new Dictionary<string, string> { ["application"] = "notepad" },
+            "You asked me to open a scratch pad.");
+        var window = new ConfirmationWindow(sample, DialogConfirmationPrompt.Timeout, preview: true);
+
+        _confirmationOpen = true;
+        RefreshVisuals();
+        try
+        {
+            (ScreenRect anchor, MonitorDescriptor monitor) = ConfirmationPlacement();
+            window.ShowNear(anchor, monitor);
+            await Task.Delay(TimeSpan.FromSeconds(5), token);
+        }
+        finally
+        {
+            window.Decide(false);
+            _confirmationOpen = false;
+            RefreshVisuals();
+        }
+    }
+
+    private static string StateCaption(CompanionState state) => state switch
+    {
+        CompanionState.Idle => "Resting, ready when you are.",
+        CompanionState.Listening => "Listening. The MIC badge shows whenever the microphone is open.",
+        CompanionState.Thinking => "Thinking it over.",
+        CompanionState.Speaking => "Talking to you.",
+        CompanionState.Browsing => "Researching on the web.",
+        CompanionState.Acting => "Doing something on your computer.",
+        CompanionState.AwaitingConfirmation => "Waiting for you to approve an action.",
+        CompanionState.Error => "Something went wrong, or you stopped me.",
+        _ => state.ToString(),
+    };
+}

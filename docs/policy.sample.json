@@ -1,0 +1,74 @@
+{
+  // Cursor Assistant security policy.
+  // Install as %ProgramData%\CursorAssistant\policy.json with administrator-only write access
+  // (see docs/SECURITY.md). If the current user can modify the file or its folder, or the file is
+  // invalid, the assistant ignores it and allows Companion mode only.
+  // Environment variables in paths are expanded for the signed-in user.
+  "schemaVersion": 1,
+
+  // Highest mode the user may select (Companion, CoPilot, Operator) and the mode at every start.
+  "maximumMode": "Operator",
+  "startupMode": "Companion",
+
+  // Tools the assistant may request. Tools not listed are refused.
+  "enabledTools": [
+    "companion.say",
+    "screen.active_window",
+    "browser.open_url",
+    "app.launch",
+    "file.read_text",
+    "file.create_text"
+  ],
+
+  // File access. Denied roots win over read and write roots. The assistant's own program, policy,
+  // and data folders are always denied and cannot be listed here to change that.
+  "readRoots": [ "%USERPROFILE%" ],
+  "writeRoots": [
+    "%USERPROFILE%\\Documents",
+    "%USERPROFILE%\\Desktop",
+    "%USERPROFILE%\\Downloads"
+  ],
+  "deniedRoots": [
+    "%USERPROFILE%\\.ssh",
+    "%USERPROFILE%\\.aws",
+    "%USERPROFILE%\\.azure",
+    "%USERPROFILE%\\.gnupg",
+    "%USERPROFILE%\\.kube",
+    "%USERPROFILE%\\.docker",
+    "%USERPROFILE%\\.config",
+    "%APPDATA%\\Microsoft\\Credentials",
+    "%LOCALAPPDATA%\\Microsoft\\Credentials",
+    "%APPDATA%\\Microsoft\\Protect",
+    "%LOCALAPPDATA%\\Microsoft\\Vault",
+    "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup",
+    "%LOCALAPPDATA%\\Google\\Chrome\\User Data",
+    "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data",
+    "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data",
+    "%APPDATA%\\Mozilla\\Firefox\\Profiles"
+  ],
+
+  // Applications the assistant may start, by short name. It can never pass arguments.
+  "allowedApplications": {
+    "notepad": "notepad.exe",
+    "calculator": "calc.exe",
+    "paint": "mspaint.exe"
+  },
+
+  // Never launched or targeted. The assistant itself, UAC, and credential prompts are always
+  // blocked in addition to this list.
+  "blockedApplications": [
+    "cmd", "powershell", "pwsh", "powershell_ise", "wt", "windowsterminal", "conhost", "bash", "wsl",
+    "wscript", "cscript", "mshta", "rundll32", "regsvr32", "regedit", "reg", "mmc", "msiexec",
+    "schtasks", "taskschd", "sc", "netsh", "bcdedit", "wmic", "msconfig", "control", "certmgr",
+    "systemsettings", "taskmgr"
+  ],
+
+  // Only http and https can ever be allowed; this list can narrow that to https only.
+  "allowedUrlSchemes": [ "https", "http" ],
+  "allowPrivateNetworkUrls": false,
+
+  // Destructive actions always ask, whatever this says.
+  "autoApproveSensitiveInOperatorMode": false,
+
+  "emergencyStopHotkey": "Ctrl+Alt+Backspace"
+}

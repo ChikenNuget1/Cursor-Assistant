@@ -1,0 +1,45 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using CursorAssistant.Core;
+
+namespace CursorAssistant.Security.Policy;
+
+/// <summary>The on-disk shape of <c>policy.json</c>. Paths may contain environment variables.</summary>
+public sealed class PolicyDocument
+{
+    public static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
+    };
+
+    public int SchemaVersion { get; set; } = 1;
+
+    public OperatingMode MaximumMode { get; set; } = OperatingMode.Operator;
+
+    public OperatingMode StartupMode { get; set; } = OperatingMode.Companion;
+
+    public List<string> EnabledTools { get; set; } = [];
+
+    public List<string> ReadRoots { get; set; } = [];
+
+    public List<string> WriteRoots { get; set; } = [];
+
+    public List<string> DeniedRoots { get; set; } = [];
+
+    public Dictionary<string, string> AllowedApplications { get; set; } = [];
+
+    public List<string> BlockedApplications { get; set; } = [];
+
+    public List<string> AllowedUrlSchemes { get; set; } = [];
+
+    public bool AllowPrivateNetworkUrls { get; set; }
+
+    public bool AutoApproveSensitiveInOperatorMode { get; set; }
+
+    public string EmergencyStopHotkey { get; set; } = DefaultPolicy.EmergencyStopHotkey;
+}

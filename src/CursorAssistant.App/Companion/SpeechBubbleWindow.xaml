@@ -1,0 +1,21 @@
+<Window x:Class="CursorAssistant.App.Companion.SpeechBubbleWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Cursor Assistant message"
+        SizeToContent="WidthAndHeight"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False"
+        ResizeMode="NoResize" Focusable="False">
+    <Border Margin="10" MaxWidth="340" CornerRadius="14" Padding="14,10,14,11"
+            Background="#F21C1F2E" BorderBrush="#556C8CFF" BorderThickness="1">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.45" />
+        </Border.Effect>
+        <StackPanel>
+            <TextBlock x:Name="TitleText" FontFamily="Segoe UI" FontSize="11" FontWeight="SemiBold"
+                       Foreground="#FF9DB2FF" Margin="0,0,0,3" TextWrapping="Wrap" />
+            <TextBlock x:Name="BodyText" FontFamily="Segoe UI" FontSize="13" Foreground="#FFF1F3FF"
+                       TextWrapping="Wrap" LineHeight="18" />
+        </StackPanel>
+    </Border>
+</Window>

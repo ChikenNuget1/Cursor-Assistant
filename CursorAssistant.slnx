@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CursorAssistant.App/CursorAssistant.App.csproj" />
+    <Project Path="src/CursorAssistant.Core/CursorAssistant.Core.csproj" />
+    <Project Path="src/CursorAssistant.Security/CursorAssistant.Security.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CursorAssistant.Tests/CursorAssistant.Tests.csproj" />
+  </Folder>
+</Solution>

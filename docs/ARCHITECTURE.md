@@ -1,0 +1,312 @@
+# Cursor Assistant: Architecture
+
+Cursor Assistant is a Windows-first desktop companion: a small animated character that lives on
+the desktop, listens and talks, understands what is on screen, and can operate the computer on the
+user's behalf within limits the user sets and the assistant cannot change.
+
+This document records the environment survey, the technology decision, the component model, the
+security architecture, the known hard problems, and how they map onto the roadmap
+([ROADMAP.md](ROADMAP.md)). Decisions with lasting consequences have their own records in
+[`docs/adr`](adr). The security model is detailed in [SECURITY.md](SECURITY.md).
+
+---
+
+## 1. Environment survey (2026-12-02)
+
+| Item | Finding |
+|---|---|
+| Repository | Empty clone of `github.com/ChikenNuget1/Cursor-Assistant`, no commits, no existing code or dependencies. |
+| OS | Windows 11 Home 10.0.26200 |
+| .NET | SDK 10.0.400 (WPF and WinForms templates available, no extra workloads) |
+| Node / Python | Node 24.13, npm 11.8, Python 3.13 (available, not required by the chosen stack) |
+| Rust | Not installed (relevant to Tauri) |
+| Git | 2.49; `gh` CLI not installed |
+
+Nothing in the repository constrains the stack, so the choice below is made purely on requirements.
+
+---
+
+## 2. Technology evaluation
+
+The requirements that dominate the decision are: transparent, click-through, always-on-top overlay
+windows on multiple monitors with mixed DPI; deep native Windows integration (UI Automation, WinEvent
+hooks, global hotkeys, Raw Input, Windows.Graphics.Capture, Credential Manager, ACLs, integrity
+levels); low idle overhead while games run; and a security boundary that can be enforced by the OS.
+
+| Option | Overlays / multi-monitor | Native Windows APIs (UIA, hooks, capture, ACLs) | Idle overhead | Security boundary | Maintainability |
+|---|---|---|---|---|---|
+| **C# / .NET 10 + WPF** | Layered transparent windows built-in; per-monitor DPI v2 via manifest | First-class: P/Invoke, COM UIA, CsWinRT for WinRT capture/speech | Low (one runtime, no browser engine unless needed) | Strong typing for policy code; easy multi-process split; signed assemblies | One language end to end; mature tooling |
+| WinUI 3 | Transparent overlay windows are awkward (no `AllowsTransparency`) | Same .NET access | Low-medium | Same | Packaging and windowing friction |
+| Electron | Transparent windows work, click-through is coarse | Needs native Node add-ons for UIA, hooks, capture | High (Chromium per window; bad while gaming) | Renderer/main split helps, but native add-ons widen the surface | Two worlds (JS + C++) |
+| Tauri | Transparent windows have Windows quirks | Rust `windows` crate is good but verbose | Low | Rust core is strong | Two languages; Rust not installed |
+| Python (PyQt + pywinauto) | Possible | Good automation libraries | Medium | Hard to protect and sign; GIL limits responsiveness | Packaging and integrity are weak points |
+
+**Decision: C# on .NET 10 with WPF** for the desktop shell, the trusted broker, and the agent
+process. WebView2 (Edge, already on every Windows 11 machine) is added only where a browser surface is
+needed (the research panel, Phase 5). See [ADR 0001](adr/0001-technology-stack.md).
+
+Supporting choices, made when each phase needs them rather than up front:
+
+| Concern | Planned approach | Phase |
+|---|---|---|
+| UI automation | UI Automation (COM `IUIAutomation`) patterns first; `SendInput` only as a fallback | 4 |
+| Window awareness | `SetWinEventHook` (out-of-context, no injection) + `QueryFullProcessImageName` | 1 |
+| Screen capture | Windows.Graphics.Capture for a single window or monitor, on demand only | 3 |
+| Push-to-talk | Raw Input (`RIDEV_INPUTSINK`) for key down/up while another app has focus | 2 |
+| Speech-to-text / TTS | `ISpeechToText` / `ITextToSpeech` abstractions; Windows built-in engines first, cloud or local Whisper behind the same interface | 2 |
+| AI model | `IChatModel` provider abstraction; first provider is the Anthropic Messages API (official C# SDK), manual tool loop so every tool call passes the local permission controller | 2 |
+| Browser research | WebView2 research panel (non-activating, on a chosen monitor) + Playwright/CDP for structured extraction | 5 |
+| Persistence | JSON files for preferences now; SQLite for memory and task history | 7 |
+| Secrets | Windows Credential Manager (DPAPI-backed), never in files or model-visible logs | 2 |
+
+---
+
+## 3. Process model and trust boundary
+
+The central design rule: **the AI model reasons and requests; trusted code decides and acts.** The
+model never holds a handle, a path, or an API that can change its own authority.
+
+```mermaid
+flowchart LR
+    subgraph User["User (only source of authority)"]
+        U1[Voice / text]
+        U2[Trusted settings + confirmations]
+        U3[Emergency stop hotkey]
+    end
+
+    subgraph Broker["CursorAssistant.exe — trusted broker (medium integrity, never elevated)"]
+        UI[Companion overlay, speech bubble, assistant cursor, tray]
+        MC[ModeController]
+        ES[EmergencyStop]
+        GW[ActionGateway]
+        PC[PermissionController]
+        EX[Tool executors]
+        AL[(Audit log, hash-chained)]
+        MG[Model gateway + credentials]
+    end
+
+    subgraph Agent["CursorAssistant.Agent.exe — untrusted reasoning (Phase 2, restricted token)"]
+        OR[Orchestrator / planner]
+    end
+
+    subgraph Protected["Protected components (admin-writable only when installed)"]
+        BIN[Program files]
+        POL[policy.json]
+    end
+
+    U1 --> UI --> OR
+    OR -- "named pipe: request tool / speak / set visual state" --> GW
+    OR -- "complete(messages)" --> MG
+    GW --> PC
+    PC -- reads --> POL
+    GW --> EX --> OS[(Windows, apps, browser, files)]
+    GW --> AL
+    U2 --> MC
+    U3 --> ES
+    ES -. cancels / kills .-> OR
+    ES -. cancels .-> GW
+```
+
+* **Broker (`CursorAssistant.App`)** is the process the user starts. It owns everything with
+  authority: the current mode, the emergency stop, the permission controller, the tool executors, the
+  confirmation UI, the audit log, the model credentials, and every window on screen.
+* **Agent (`CursorAssistant.Agent`, Phase 2)** runs the conversation and planning loop. It talks to
+  the broker over a named pipe whose protocol has exactly three verbs: *request a tool*, *say
+  something*, and *set my visual state*. There is no verb for modes, permissions, policy, tools, or
+  updates, so those operations do not exist from its point of view. It is launched with a restricted
+  token so that, even if the orchestration code were subverted, Windows mandatory integrity control
+  blocks writes to the user's files and input to the user's windows. The emergency stop can kill it
+  outright.
+* **Model gateway** lives in the broker: the agent asks the broker to run a completion, so API keys
+  and the model/provider configuration never enter the agent process or the model's context.
+* **Protected components** (binaries, `policy.json`) are installed under `%ProgramFiles%` and
+  `%ProgramData%` with ACLs that only administrators can write. Changing them requires UAC elevation,
+  which appears on the secure desktop where synthetic input cannot reach. This is the hard boundary
+  that holds even if the assistant drives the GUI as fully as the user could.
+
+See [ADR 0002](adr/0002-process-model-and-trust-boundary.md).
+
+---
+
+## 4. Components
+
+```
+src/
+  CursorAssistant.Core        Contracts shared by every process: modes, visual states, tool and
+                              action types, IActionGateway, desktop geometry, hotkey parsing.
+                              No Windows dependencies; no I/O.
+  CursorAssistant.Security    The trusted permission layer: policy loading and integrity checks,
+                              PathGuard / UrlGuard / ApplicationGuard, ToolCatalog,
+                              PermissionController, ModeController, EmergencyStop, AuditLog,
+                              ActionGateway.
+  CursorAssistant.App         The broker and desktop shell (WPF): companion overlay and appearances,
+                              speech bubble, assistant cursor, tray icon, global hotkeys, display and
+                              foreground-window tracking, trusted confirmation dialog, tool executors.
+  CursorAssistant.Agent       (Phase 2) Orchestrator process: conversation, planning, tool selection.
+  CursorAssistant.Voice       (Phase 2) Push-to-talk capture, STT/TTS providers, barge-in.
+  CursorAssistant.Vision      (Phase 3) Capture, UI Automation tree extraction, context packaging.
+  CursorAssistant.Research    (Phase 5) Search, page extraction, source grading, research panel.
+tests/
+  CursorAssistant.Tests       Unit tests; security code is the priority.
+```
+
+Mapping to the requested subsystems:
+
+| Requested subsystem | Where it lives |
+|---|---|
+| Desktop application (lifecycle, overlay, windows, monitors, UI, configuration) | `App` (`CompanionHost`, `Companion/`, `Cursor/`, `Desktop/`, `Tray/`, `Settings/`) |
+| Voice subsystem | `Voice` (Phase 2), hosted by the broker so microphone state is always visible |
+| AI agent and orchestrator | `Agent` (Phase 2) behind `IActionGateway` and the model gateway |
+| Computer interaction | Executors in `App/Tools` (Phase 4 adds UIA and input executors) |
+| Browser and research | `Research` (Phase 5) |
+| Integration layer | Executors registered with `ActionGateway`; each declares its tool in `ToolCatalog` |
+| Memory and context | Phase 7, owned by the broker, reviewable and erasable by the user |
+| Permission and security controller | `Security`, independent of all of the above |
+
+### 4.1 How an action flows
+
+1. The agent emits a tool call, for example `browser.open_url { url: "https://…" }`.
+2. `ActionGateway.RequestAsync` receives an `ActionRequest`. The gateway is sealed at startup, so no
+   executor can be added later.
+3. `PermissionController.Evaluate` checks, in order: emergency stop, tool exists in the compiled
+   `ToolCatalog`, tool enabled by policy, every argument known and well-formed, every resource
+   argument (path, URL, application) through its guard, required mode, observation consent, and
+   risk. Hard denials such as self-protection are reported before mode denials, so the agent is
+   never told "switch modes and retry" for something that can never be allowed.
+4. If confirmation is required, the broker shows its own dialog. The agent only receives the yes/no.
+   The request is then evaluated again, because the user may have lowered the mode in the meantime.
+5. The executor receives a `ValidatedAction` holding the canonical arguments produced by the guards.
+   Only the gateway can construct one.
+6. Every decision and result goes to the hash-chained audit log. Sensitive arguments are recorded
+   only as a length and hash.
+
+### 4.2 Operating modes
+
+| Mode | What the agent may do | Confirmation |
+|---|---|---|
+| Companion | Speak, show information, observe only when screen awareness is on | n/a |
+| Co-pilot | Plus single reversible actions (open URL, read files in scope) | Sensitive and destructive actions |
+| Operator | Plus multi-step autonomous tasks and destructive tools | Destructive actions always; sensitive unless the user's policy says otherwise |
+
+The mode is held by `ModeController` in the broker. The only code path that changes it is the user
+clicking the tray or companion menu. The policy sets a ceiling, and an elevated process is clamped to
+Companion mode. The app starts in Companion mode every time.
+
+---
+
+## 5. Desktop presence
+
+* **Companion overlay.** Transparent, topmost, non-activating tool window (`WS_EX_NOACTIVATE |
+  WS_EX_TOOLWINDOW`), so clicking it never steals focus from a game or editor and it never appears in
+  Alt-Tab. Transparent pixels are click-through. Appearances implement `ICompanionAppearance`. The
+  first is an animated orb with eight states (idle, listening, thinking, speaking, browsing, acting,
+  awaiting confirmation, error) plus privacy badges for microphone, screen observation, and stopped.
+* **Speech bubble.** A separate click-through window that flips to whichever side of the companion
+  has room on its monitor.
+* **Assistant cursor.** A separate click-through overlay with its own arrow and "AI" tag. It
+  animates to targets and pulses on interaction. It never moves the user's pointer. See section 7.1
+  for what this can and cannot achieve.
+* **Multi-monitor.** Per-monitor DPI v2 manifest; physical-pixel placement via `SetWindowPos`;
+  position persisted per monitor device; re-clamped when displays change.
+* **Fullscreen awareness.** When a fullscreen window is in front on the companion's monitor, the
+  companion dims so it doesn't distract from the game.
+
+---
+
+## 6. AI integration
+
+* `IChatModel` abstraction with streaming and tool calls; the orchestrator never references a vendor
+  SDK directly. The first implementation uses the official Anthropic C# SDK against the Messages API
+  with a manual tool loop. A hosted agent service is not suitable because tool execution must happen
+  on the user's machine behind the local permission controller.
+* Default model `claude-opus-5-5`; model, effort, and provider are trusted settings in the broker,
+  not agent-editable. Latency-sensitive voice turns use a lower effort level.
+* Content from the web, documents, and screen is wrapped as untrusted data in prompts. This is a
+  mitigation, not the defence: the defence is that no tool exists that could grant authority.
+
+---
+
+## 7. Hard problems and limitations
+
+These are the areas where the requirements meet hard platform limits. Each has a planned mitigation;
+none is papered over.
+
+### 7.1 Windows has one system pointer
+An overlay cursor can move independently, but **a real click needs either a semantic API or the real
+pointer.** The plan:
+1. Prefer UI Automation patterns (`Invoke`, `Value`, `Toggle`, `ExpandCollapse`, `SelectionItem`,
+   `Scroll`) and application APIs. These act without touching the pointer, while the assistant cursor
+   animates to the element for transparency.
+2. For browsers, drive pages through CDP or Playwright rather than pixels.
+3. Only when nothing semantic exists: borrow the real pointer briefly (save position, `SendInput`,
+   restore), only when the user is idle (`GetLastInputInfo`) or has agreed, and never into
+   protected games.
+
+Posting `WM_LBUTTONDOWN` to background windows is unreliable (Chromium, DirectX, and raw-input apps
+ignore it) and will not be used as a primary strategy.
+
+### 7.2 Exclusive fullscreen and anti-cheat
+* Nothing can draw over exclusive-fullscreen DirectX output. Borderless windowed works. In exclusive
+  fullscreen the companion falls back to voice plus results on another monitor.
+* The assistant never injects into, hooks, reads the memory of, or sends input to game processes.
+  Window tracking uses out-of-context WinEvents; process inspection uses
+  `PROCESS_QUERY_LIMITED_INFORMATION` only. Games are read-only targets by policy (screen capture and
+  external research only).
+* Some games and DRM content block capture (`SetWindowDisplayAffinity`), producing black frames. The
+  assistant detects this and asks the user to describe the screen instead of guessing.
+
+### 7.3 Focus stealing
+Launching the default browser activates it, which would pull a gamer out of the game. The research
+panel is therefore the assistant's own non-activating WebView2 window placed on a configured
+secondary monitor. "Open in my browser" remains available as an explicit request.
+
+### 7.4 UI Automation coverage
+Games, custom-drawn UIs, and some Electron apps expose little or no accessibility tree. The fallback
+is vision (screenshot to the model), which is less certain, so actions planned from vision alone
+require confirmation and are never destructive.
+
+### 7.5 Integrity levels and elevation
+A medium-integrity process cannot automate elevated windows (UIPI). This is desirable: the assistant
+cannot drive UAC prompts, installers, or admin tools. It also means it cannot help with tasks that
+need elevation. The app refuses to grant more than Companion mode if started elevated.
+
+### 7.6 Self-protection while running from source
+In development the binaries, source, and any policy file are writable by the user, and therefore by
+anything the assistant can drive through the GUI. Tool-level path checks deny them, but **the hard
+guarantee only exists in the installed layout** (Program Files + ACL-protected ProgramData). A policy
+file the user can write is treated as untrusted: the app ignores it, warns, and allows Companion mode
+only, so planting a policy can never add authority.
+
+### 7.7 Audit log tamper resistance
+The audit log is hash-chained, which detects naive edits but not an attacker who rewrites the whole
+chain with the user's privileges. Phase 8 moves logging to a small Windows service running under its
+own account, out of the user's write reach.
+
+### 7.8 Confirmation spoofing
+The broker's input executors refuse to target the broker's own windows, but another process running
+as the user could synthesize clicks. Phase 4 adds injected-input rejection to the confirmation dialog
+(low-level hook `LLMHF_INJECTED` / `LLKHF_INJECTED`) and randomizes its button layout.
+
+### 7.9 Speech
+Built-in Windows speech recognition is serviceable for push-to-talk but weak for open dictation.
+Higher-quality STT means cloud audio (a privacy decision for the user) or a local Whisper model
+(roughly 150 MB to 1.5 GB plus CPU/GPU cost). Wake-word detection means an always-open microphone,
+so it is off by default and shows a permanent indicator when on.
+
+### 7.10 Prompt injection
+Cannot be solved inside the model. Containment is architectural: tools cannot change authority, risky
+actions need the user, URL schemes are restricted to http(s), private-network URLs are denied by
+default, and paths are canonicalized before checks (junctions, 8.3 names, `..`, alternate data
+streams, device paths).
+
+---
+
+## 8. Testing strategy
+
+* Security code is unit-tested against real filesystem behaviour: junctions, 8.3 names, traversal,
+  alternate data streams, reserved device names, URL obfuscation, mode ceilings, emergency-stop
+  races, and audit-chain tampering.
+* Desktop geometry (placement, monitor choice, clamping) is pure and unit-tested in `Core`.
+* UI is verified by launching the app (`--demo` cycles every visual state and the cursor tour).
+* Phase 8 adds an adversarial suite: prompt-injection pages, self-modification attempts through
+  every tool, and fuzzed tool arguments.
