@@ -69,6 +69,20 @@ broker's model gateway adds the compiled-in system prompt, the tool list for the
 credentials. Messages are size-limited, unknown message types are rejected, and model and tool requests
 are honoured only for the current turn (with a per-turn cap on model calls).
 
+## Observing the screen
+
+* Observation is on demand only: a tool call for the current request, never continuous recording.
+* Every observation lights the SCREEN badge and is audited (tool, outcome, image count; never the
+  content). The screen-awareness pause in the companion and tray menus blocks all observation tools.
+* Windows of private applications are never read, captured, or described: the assistant's own
+  processes, UAC and credential prompts, the lock screen (built in, not removable), and password
+  managers (policy `privateApplications`, administrator-editable).
+* Password fields are never read through UI Automation.
+* The assistant's own windows (including the settings and confirmation dialogs) are excluded from
+  its captures with `WDA_EXCLUDEFROMCAPTURE`, only for the duration of the capture.
+* Screenshots are encoded in memory, sent to the selected AI provider as part of the request, and
+  never written to disk. Window text and screenshots are untrusted data like any other tool output.
+
 ## Secrets and trusted settings
 
 * API keys are entered only in the trusted settings window, stored in Windows Credential Manager

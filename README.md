@@ -4,10 +4,12 @@ A Windows desktop companion: a small animated character that lives on your deskt
 understands what is on screen, and can operate the computer for you, within limits you set and it
 cannot change.
 
-> **Status: Phase 2 of 8.** Phase 1 delivered the desktop companion, assistant cursor, window
-> awareness, emergency stop, and the permission/security layer. Phase 2 adds conversation: push-to-talk
+> **Status: Phase 3 of 8.** Phase 1 delivered the desktop companion, assistant cursor, window
+> awareness, emergency stop, and the permission/security layer. Phase 2 added conversation: push-to-talk
 > voice with local speech recognition, spoken replies, typed questions, and DeepSeek or Anthropic
-> Claude running in a sandboxed agent process. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> Claude in a sandboxed agent process. Phase 3 adds screen awareness: the assistant can read the
+> window you're working in and, when it needs to, look at a screenshot of it.
+> See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Getting started
 
@@ -27,6 +29,11 @@ cannot change.
   (`claude-opus-5-5`). The AI can call the same permission-checked tools as the menu tests below.
 - **Sandboxed agent**: the AI's reasoning loop runs in a separate low-integrity process that cannot
   touch your files, windows, or programs; it can only ask the app, which decides.
+- **Screen awareness**: ask about "this error" or "this character" and the assistant reads the
+  active window's text through Windows accessibility, or takes a screenshot when it needs to see.
+  It only looks when a request needs it, the SCREEN badge lights every time, password managers and
+  credential prompts are never observed, and screenshots are never saved. Pause it any time from the
+  companion or tray menu. To see exactly what it would see, use *Test the permission controller*.
 
 - **Companion orb** that floats above your windows, never steals focus, can be dragged to any monitor,
   and remembers where you left it. Eight animated states (idle, listening, thinking, speaking,
@@ -102,6 +109,7 @@ src/CursorAssistant.Models     AI provider adapters: DeepSeek (OpenAI-compatible
 src/CursorAssistant.Broker     Sandboxed agent hosting and the model gateway (system prompt, settings)
 src/CursorAssistant.Agent      The sandboxed agent process (conversation and tool loop)
 src/CursorAssistant.Voice      Microphone capture, local Whisper STT, Windows TTS, model download
+src/CursorAssistant.Vision     Screen capture, blank-frame detection, UI Automation window reading
 src/CursorAssistant.App        WPF broker: companion, bubble, cursor, tray, settings, ask box, executors
 tests/CursorAssistant.Tests    Unit and integration tests
 docs/                          Architecture, security model, roadmap, ADRs, policy sample
