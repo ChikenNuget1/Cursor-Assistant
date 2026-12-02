@@ -24,6 +24,9 @@
   <ItemGroup>
     <ProjectReference Include="..\CursorAssistant.Core\CursorAssistant.Core.csproj" />
     <ProjectReference Include="..\CursorAssistant.Security\CursorAssistant.Security.csproj" />
+    <ProjectReference Include="..\CursorAssistant.Broker\CursorAssistant.Broker.csproj" />
+    <ProjectReference Include="..\CursorAssistant.Voice\CursorAssistant.Voice.csproj" />
+    <ProjectReference Include="..\CursorAssistant.Agent\CursorAssistant.Agent.csproj" />
   </ItemGroup>
 
 </Project>

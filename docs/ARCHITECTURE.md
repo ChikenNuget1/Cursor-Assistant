@@ -141,9 +141,16 @@ src/
                               ActionGateway.
   CursorAssistant.App         The broker and desktop shell (WPF): companion overlay and appearances,
                               speech bubble, assistant cursor, tray icon, global hotkeys, display and
-                              foreground-window tracking, trusted confirmation dialog, tool executors.
-  CursorAssistant.Agent       (Phase 2) Orchestrator process: conversation, planning, tool selection.
-  CursorAssistant.Voice       (Phase 2) Push-to-talk capture, STT/TTS providers, barge-in.
+                              foreground-window tracking, trusted confirmation and settings windows,
+                              ask box, push-to-talk listener, tool executors.
+  CursorAssistant.Broker      Agent hosting (sandboxed launch, pipe, turn binding) and the model
+                              gateway with the compiled-in system prompt and settings.
+  CursorAssistant.Models      Provider adapters behind IChatModel: DeepSeek / OpenAI-compatible
+                              (HttpClient) and Anthropic Claude (official SDK). Loaded only by the broker.
+  CursorAssistant.Agent       The sandboxed orchestrator process: conversation and tool loop.
+                              References only Core: it contains no provider, file, or UI code.
+  CursorAssistant.Voice       Microphone capture, local Whisper STT, Windows TTS, sentence chunking,
+                              local voice commands, verified model download.
   CursorAssistant.Vision      (Phase 3) Capture, UI Automation tree extraction, context packaging.
   CursorAssistant.Research    (Phase 5) Search, page extraction, source grading, research panel.
 tests/
@@ -216,13 +223,29 @@ Companion mode. The app starts in Companion mode every time.
 ## 6. AI integration
 
 * `IChatModel` abstraction with streaming and tool calls; the orchestrator never references a vendor
-  SDK directly. The first implementation uses the official Anthropic C# SDK against the Messages API
-  with a manual tool loop. A hosted agent service is not suitable because tool execution must happen
-  on the user's machine behind the local permission controller.
-* Default model `claude-opus-5-5`; model, effort, and provider are trusted settings in the broker,
-  not agent-editable. Latency-sensitive voice turns use a lower effort level.
-* Content from the web, documents, and screen is wrapped as untrusted data in prompts. This is a
-  mitigation, not the defence: the defence is that no tool exists that could grant authority.
+  SDK. Two adapters, switchable in the trusted settings window:
+  * **DeepSeek** (default `deepseek-flash`, thinking off for fast voice replies): a direct streaming
+    Chat Completions client on `HttpClient`, so `reasoning_content` survives tool loops.
+  * **Anthropic Claude** (default `claude-opus-5-5`, effort `low`): the official C# SDK on the beta
+    Messages endpoint, adaptive thinking, prompt caching, and server-side refusal fallbacks.
+* The agent keeps a provider-neutral history. Each assistant message also carries its provider-native
+  form (`ProviderPayload`), replayed verbatim to the same provider, which preserves signed thinking
+  blocks and reasoning content. Switching provider or model starts a new conversation.
+* Tool names travel as `browser_open_url` (providers forbid dots) and are mapped back before the
+  permission controller sees them; unknown names are refused there.
+* A hosted agent service is not used because tool execution must happen on the user's machine behind
+  the local permission controller.
+* Content from the web, documents, and screen is labelled as untrusted data in prompts and tool
+  results. This is a mitigation, not the defence: the defence is that no tool exists that could grant
+  authority.
+
+### 6.1 Voice
+
+Push-to-talk (Raw Input sink, so it works while a game has focus) records 16 kHz mono audio only while
+the key is held. Whisper small transcribes it locally on the GPU through Vulkan (CPU fallback); audio
+never leaves the machine. Replies stream into the speech bubble and, for voice questions, into Windows
+text-to-speech one sentence at a time. Pressing the key again, or saying "stop", interrupts at once.
+See [ADR 0005](adr/0005-local-voice-pipeline.md).
 
 ---
 
@@ -288,10 +311,11 @@ as the user could synthesize clicks. Phase 4 adds injected-input rejection to th
 (low-level hook `LLMHF_INJECTED` / `LLKHF_INJECTED`) and randomizes its button layout.
 
 ### 7.9 Speech
-Built-in Windows speech recognition is serviceable for push-to-talk but weak for open dictation.
-Higher-quality STT means cloud audio (a privacy decision for the user) or a local Whisper model
-(roughly 150 MB to 1.5 GB plus CPU/GPU cost). Wake-word detection means an always-open microphone,
-so it is off by default and shows a permanent indicator when on.
+Windows' free-form dictation API needs Microsoft's online speech service, so local Whisper was chosen
+(Phase 2). On the development machine (Radeon RX 9060 XT) a 4.5 s utterance transcribes in about
+0.7 s after warm-up; the first GPU inference compiles kernels and takes several seconds, so the app
+warms up in the background at start. The loaded model costs about 0.7 GB of RAM. Wake-word detection
+means an always-open microphone, so it remains off and would show a permanent indicator when on.
 
 ### 7.10 Prompt injection
 Cannot be solved inside the model. Containment is architectural: tools cannot change authority, risky

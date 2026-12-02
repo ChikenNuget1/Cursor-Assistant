@@ -44,11 +44,41 @@ are never the enforcement.
 3. **Trusted confirmation.** Sensitive actions need a click in the broker's own dialog, which shows
    the canonical arguments. Destructive actions always need confirmation, regardless of policy.
 4. **Operating system.** Protected files are admin-writable only; changes need UAC on the secure
-   desktop. The broker never runs elevated. In Phase 2 the agent runs under a restricted
-   (low-integrity) token, so Windows itself blocks writes and window input from it.
+   desktop. The broker never runs elevated. The agent process runs sandboxed (see below), so Windows
+   itself blocks it from writing the user's files, sending input to windows, or starting programs.
 5. **Kill switch.** The emergency stop cancels in-flight actions immediately, denies all further
-   requests until the user resumes, and (Phase 2) terminates the agent process.
+   requests until the user resumes, and terminates the agent process (its job object is killed).
 6. **Fail safe.** Any unhandled exception in the broker engages the emergency stop.
+
+## The agent sandbox
+
+The reasoning loop runs in `CursorAssistant.Agent.exe`, started by the broker with:
+
+* a token from `CreateRestrictedToken(DISABLE_MAX_PRIVILEGE)` lowered to **Low** mandatory integrity:
+  no privileges; no write access to the user's files, registry, or Medium-integrity objects; no
+  window messages or input to the user's applications (UIPI);
+* a **job object** allowing exactly one process (it cannot start programs), capping memory at 1 GB,
+  applying all UI restrictions (no clipboard, global atoms, desktop or display changes, or handles to
+  windows outside the job), and killing the agent when the broker exits;
+* a **pipe** with an unguessable name, a DACL for the current user and SYSTEM only, a Low integrity
+  label, `FILE_FLAG_FIRST_PIPE_INSTANCE`, and remote clients rejected. The broker checks the client
+  process id equals the agent it launched; the agent checks the server is its parent broker.
+
+The agent never receives API keys, settings, or the system prompt. It sends the conversation; the
+broker's model gateway adds the compiled-in system prompt, the tool list for the current mode, and the
+credentials. Messages are size-limited, unknown message types are rejected, and model and tool requests
+are honoured only for the current turn (with a per-turn cap on model calls).
+
+## Secrets and trusted settings
+
+* API keys are entered only in the trusted settings window, stored in Windows Credential Manager
+  (DPAPI, per user), read only by the model gateway, and never displayed back, logged, or audited.
+  If Credential Manager refuses new entries (other software, notably the Xbox app's `XblGrts` tokens,
+  can fill it until every write fails with Win32 error 8), the key is encrypted with DPAPI for the
+  same user and stored in `%LOCALAPPDATA%\CursorAssistant\secrets`, a self-protected root. The
+  protection is equivalent; the settings window says which store was used.
+* Provider, model, and voice settings are written only by the settings window. There is no tool or
+  pipe message that reads or changes them. Changing the provider or model starts a new conversation.
 
 ## Installing a protected policy
 
@@ -95,3 +125,9 @@ and URL schemes other than http and https are never allowed.
 * **DNS rebinding:** hostnames are not resolved before opening; a public hostname resolving to a
   private address is not caught. Opening a page in the user's browser does not grant the agent the
   response, which limits impact.
+* **User-level secrets:** Credential Manager entries and the settings file are readable or writable
+  by any process running as the user. The sandboxed agent cannot reach them, but a future GUI-driving
+  agent could; the installed layout and per-application input allowlists (Phase 4) are the controls.
+* **Provider data handling:** whatever the user asks, and any tool output in the conversation (for
+  example a window title), is sent to the selected AI provider. The settings window states this; the
+  provider's own retention policy applies.

@@ -1,0 +1,23 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>CursorAssistant.Broker</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="SystemPrompt.md" LogicalName="CursorAssistant.Broker.SystemPrompt.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CursorAssistant.Core\CursorAssistant.Core.csproj" />
+    <ProjectReference Include="..\CursorAssistant.Security\CursorAssistant.Security.csproj" />
+    <ProjectReference Include="..\CursorAssistant.Models\CursorAssistant.Models.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CursorAssistant.Tests" />
+  </ItemGroup>
+
+</Project>

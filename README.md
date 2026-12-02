@@ -4,11 +4,29 @@ A Windows desktop companion: a small animated character that lives on your deskt
 understands what is on screen, and can operate the computer for you, within limits you set and it
 cannot change.
 
-> **Status: Phase 1 of 8.** The desktop companion, assistant cursor, multi-monitor handling,
-> window awareness, emergency stop, and the complete permission/security layer are built and tested.
-> Voice and the AI model arrive in Phase 2. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: Phase 2 of 8.** Phase 1 delivered the desktop companion, assistant cursor, window
+> awareness, emergency stop, and the permission/security layer. Phase 2 adds conversation: push-to-talk
+> voice with local speech recognition, spoken replies, typed questions, and DeepSeek or Anthropic
+> Claude running in a sandboxed agent process. See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Getting started
+
+1. Run the app (see below). The orb appears in the bottom-right corner.
+2. Right-click the orb, choose **Settings...**, pick **DeepSeek** or **Anthropic Claude**, and save
+   your API key (stored in Windows Credential Manager).
+3. In Settings, under **Speech recognition**, download the speech model (488 MB, verified by checksum).
+4. Hold **Right Ctrl** and talk, or click the orb and type. Press the key again or say "stop" to
+   interrupt.
 
 ## What works today
+
+- **Conversation**: hold the push-to-talk key and speak, or click the orb and type. Replies stream
+  into the speech bubble and, for voice questions, are spoken. Speech is recognized locally with
+  Whisper on your GPU (Vulkan) or CPU; your voice never leaves the PC.
+- **Two AI providers**, switchable in Settings: DeepSeek (`deepseek-flash`) and Anthropic Claude
+  (`claude-opus-5-5`). The AI can call the same permission-checked tools as the menu tests below.
+- **Sandboxed agent**: the AI's reasoning loop runs in a separate low-integrity process that cannot
+  touch your files, windows, or programs; it can only ask the app, which decides.
 
 - **Companion orb** that floats above your windows, never steals focus, can be dragged to any monitor,
   and remembers where you left it. Eight animated states (idle, listening, thinking, speaking,
@@ -31,6 +49,8 @@ cannot change.
 
 - Windows 10 or 11
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) (pinned by `global.json`)
+- A DeepSeek or Anthropic API key for conversation
+- A microphone for voice; a Vulkan-capable GPU makes speech recognition faster but is optional
 
 ## Build, test, run
 
@@ -51,14 +71,19 @@ dotnet run --project src/CursorAssistant.App -- --demo
 ```
 
 `--demo` plays a showcase: every visual state, a cursor tour across your monitors, and a preview of
-an approval request.
+an approval request. `--settings` opens the settings window at start.
 
 ## Using it
 
-- **Right-click the orb** for the menu: mode, screen awareness, assistant cursor, a *Test the
-  permission controller* submenu, previews, emergency stop, audit-log verification, hide, and quit.
-- **Drag** the orb anywhere; **left-click** it for its current status.
-- **Tray icon**: left-click to show the companion; right-click for mode, privacy, stop/resume, quit.
+- **Hold Right Ctrl** (configurable) and talk; release to send. **Left-click** the orb to type.
+- **Right-click the orb** for the menu: ask, interrupt, new conversation, settings, mode, screen
+  awareness, assistant cursor, a *Test the permission controller* submenu, previews, emergency stop,
+  audit-log verification, hide, and quit.
+- **Drag** the orb anywhere.
+- **Tray icon**: left-click to show the companion; right-click to ask, open settings, change mode or
+  privacy, stop/resume, or quit.
+- Requests you make, and any tool results in the conversation, are processed by the AI provider you
+  select in Settings.
 - The *Test the permission controller* submenu sends real requests through the gateway, exactly as the
   AI will: some succeed, some need Co-pilot mode, *Launch Notepad* asks for your approval, and attempts
   to rewrite the assistant's own policy, read SSH keys, open `file://` links, or start PowerShell are
@@ -71,10 +96,14 @@ from [docs/policy.sample.json](docs/policy.sample.json).
 ## Layout
 
 ```
-src/CursorAssistant.Core       Shared contracts: modes, states, tools, actions, geometry, hotkeys
-src/CursorAssistant.Security   Policy, guards, permission controller, gateway, audit log, e-stop
-src/CursorAssistant.App        WPF broker: companion, bubble, cursor, tray, confirmation, executors
-tests/CursorAssistant.Tests    Unit tests (security boundary and placement logic)
+src/CursorAssistant.Core       Shared contracts: modes, states, tools, actions, conversation, pipe protocol
+src/CursorAssistant.Security   Policy, guards, permission controller, gateway, audit log, e-stop, secrets
+src/CursorAssistant.Models     AI provider adapters: DeepSeek (OpenAI-compatible) and Anthropic Claude
+src/CursorAssistant.Broker     Sandboxed agent hosting and the model gateway (system prompt, settings)
+src/CursorAssistant.Agent      The sandboxed agent process (conversation and tool loop)
+src/CursorAssistant.Voice      Microphone capture, local Whisper STT, Windows TTS, model download
+src/CursorAssistant.App        WPF broker: companion, bubble, cursor, tray, settings, ask box, executors
+tests/CursorAssistant.Tests    Unit and integration tests
 docs/                          Architecture, security model, roadmap, ADRs, policy sample
 ```
 

@@ -35,6 +35,10 @@ public partial class App : Application
         {
             _host = new CompanionHost(demo: e.Args.Contains("--demo", StringComparer.OrdinalIgnoreCase));
             _host.Start();
+            if (e.Args.Contains("--settings", StringComparer.OrdinalIgnoreCase))
+            {
+                _host.OpenSettings();
+            }
         }
         catch (Exception ex)
         {

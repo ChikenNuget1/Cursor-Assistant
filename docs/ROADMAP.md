@@ -34,16 +34,28 @@ The first demonstrable version shows the whole concept end to end, thinly:
 **Milestone M1 (reached):** the app runs, the companion renders and animates, the emergency stop
 hotkey works, and the security tests pass.
 
-### Phase 2: Voice and conversation
-- `CursorAssistant.Agent` process; named-pipe protocol (request tool / say / set state only)
-- Launch the agent with a restricted token; e-stop kills it
-- Model gateway in the broker; `IChatModel` with an Anthropic provider; key in Credential Manager
-- Trusted settings window for model and provider configuration
-- Push-to-talk through Raw Input (default hold Right Ctrl + Space, configurable)
-- `ISpeechToText` / `ITextToSpeech` with Windows engines first; streaming TTS; barge-in cancels speech
-- Text input box as an alternative to voice; spoken replies optional
+### Phase 2: Voice and conversation (branch `feature/phase-2-voice-and-agent`)
+- [x] `CursorAssistant.Agent` process; JSON-lines pipe protocol (model call, tool request, speak, activity)
+- [x] Agent sandbox: privilege-stripped Low-integrity token, single-process job object with UI and
+      memory limits, Low-labelled pipe with process-id checks in both directions; e-stop kills it
+- [x] Model gateway in the broker with the trusted system prompt and live tool list; both providers
+      behind `IChatModel`: DeepSeek (OpenAI-compatible streaming client) and Anthropic Claude (official SDK)
+- [x] API keys in Windows Credential Manager; trusted settings window for provider, model, keys, voice
+- [x] Push-to-talk through Raw Input (default: hold Right Ctrl; configurable)
+- [x] Local speech-to-text with Whisper small on the GPU (Vulkan, CPU fallback); pinned-hash model download
+- [x] Windows text-to-speech, streamed sentence by sentence; barge-in and a local "stop" command interrupt
+- [x] Typed questions through an ask box; spoken replies only for voice questions, and optional
 
-**Milestone M2:** hold the key, ask a question, hear and read the answer; "stop" interrupts.
+**Milestone M2 (reached, pending a live API key):** hold the key, ask, hear and read the answer;
+"stop" interrupts. Verified on this machine: sandboxed agent at Low integrity, Whisper on Vulkan
+(~0.7 s for a 4.5 s utterance after warm-up), full tool turns through the broker, provider adapters
+against recorded streams. Not yet verified: a real conversation with a provider key.
+
+Follow-ups found in this phase:
+- The loaded Whisper model costs about 0.7 GB of RAM; unload it after a period of disuse (Phase 8).
+- Model and voice settings live in the per-user data folder, which the agent cannot reach through
+  tools but a GUI-driving agent could (same gap as section 7.6 of the architecture; closes with the
+  installed layout).
 
 ### Phase 3: Computer awareness
 - Windows.Graphics.Capture of the active window or monitor, on demand, downscaled

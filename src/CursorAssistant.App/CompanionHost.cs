@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
+using CursorAssistant.App.Assistant;
 using CursorAssistant.App.Companion;
 using CursorAssistant.App.Confirmation;
 using CursorAssistant.App.Diagnostics;
@@ -26,10 +27,10 @@ namespace CursorAssistant.App;
 
 /// <summary>
 /// The broker's composition root and coordinator. It owns every trusted object (policy, mode,
-/// emergency stop, gateway, audit log) and every window. Agent code (Phase 2) will only ever
-/// receive the sealed <see cref="IActionGateway"/>.
+/// emergency stop, gateway, audit log) and every window. The sandboxed agent process reaches the
+/// computer only through the sealed <see cref="IActionGateway"/>.
 /// </summary>
-internal sealed class CompanionHost : IDisposable
+internal sealed class CompanionHost : IDisposable, IAssistantPresenter
 {
     private static readonly TimeSpan DefaultBubbleDuration = TimeSpan.FromSeconds(6);
 
@@ -51,8 +52,15 @@ internal sealed class CompanionHost : IDisposable
     private ForegroundWindowTracker _foreground = null!;
     private GlobalHotkeys? _hotkeys;
     private TrayIcon? _tray;
+    private AssistantRuntime? _assistant;
+    private AskWindow? _askWindow;
+    private SettingsWindow? _settingsWindow;
 
     private CompanionState _activity = CompanionState.Idle;
+    private CompanionState _agentActivity = CompanionState.Idle;
+    private bool _listening;
+    private bool _transcribing;
+    private bool _speaking;
     private DispatcherTimer? _activityReset;
     private bool _confirmationOpen;
     private bool _elevated;
@@ -109,6 +117,7 @@ internal sealed class CompanionHost : IDisposable
         _foreground = new ForegroundWindowTracker();
 
         BuildGateway();
+        _assistant = new AssistantRuntime(_locations, _gateway, _modes, _stop, _audit, _dispatcher, this);
 
         _audit.Record("startup", new Dictionary<string, string?>
         {
@@ -141,11 +150,83 @@ internal sealed class CompanionHost : IDisposable
 
         RefreshVisuals();
         Greet();
+        _ = _assistant.StartAsync();
 
         if (_demo)
         {
             _ = RunShowcaseAsync(includeStates: true);
         }
+    }
+
+    // ---- Conversation (trusted UI only) ---------------------------------------------------------
+
+    public void OpenAskWindow()
+    {
+        if (_assistant is null)
+        {
+            return;
+        }
+
+        _askWindow?.Close();
+        var window = new AskWindow(_assistant.PushToTalk.Label);
+        window.Submitted += (_, text) => _ = _assistant.SubmitTypedAsync(text);
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_askWindow, window))
+            {
+                _askWindow = null;
+            }
+        };
+        _askWindow = window;
+        _bubble.Dismiss();
+        window.ShowNear(_companion.Bounds, DisplayService.ForWindow(_companion.Handle));
+    }
+
+    public void OpenSettings()
+    {
+        if (_assistant is null)
+        {
+            return;
+        }
+
+        if (_settingsWindow is { IsLoaded: true })
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        _settingsWindow = new SettingsWindow(_assistant);
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+        _settingsWindow.Activate();
+    }
+
+    public void InterruptAssistant() => _assistant?.Interrupt();
+
+    public Task NewConversationAsync() => _assistant?.NewConversationAsync() ?? Task.CompletedTask;
+
+    // ---- IAssistantPresenter --------------------------------------------------------------------
+
+    public void ShowReply(string title, string text, bool streaming)
+    {
+        TimeSpan duration = streaming
+            ? TimeSpan.FromSeconds(60)
+            : TimeSpan.FromSeconds(Math.Clamp(5 + (text.Length * 0.06), 5, 25));
+        _bubble.ShowOrUpdate(text, title, _companion.Bounds, DisplayService.ForWindow(_companion.Handle), duration);
+    }
+
+    public void SetVoiceActivity(bool listening, bool transcribing, bool speaking)
+    {
+        _listening = listening;
+        _transcribing = transcribing;
+        _speaking = speaking;
+        RefreshVisuals();
+    }
+
+    public void SetAgentActivity(CompanionState state)
+    {
+        _agentActivity = state;
+        RefreshVisuals();
     }
 
     // ---- User controls (trusted UI only) --------------------------------------------------------
@@ -221,6 +302,9 @@ internal sealed class CompanionHost : IDisposable
         _disposed = true;
         _showcase?.Cancel();
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _assistant?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3));
+        _settingsWindow?.Close();
+        _askWindow?.Close();
         _hotkeys?.Dispose();
         _foreground?.Dispose();
         _tray?.Dispose();
@@ -288,20 +372,25 @@ internal sealed class CompanionHost : IDisposable
             return;
         }
 
+        string pushToTalk = _assistant?.PushToTalk.Label ?? "Right Ctrl";
+        string setup = _assistant is { HasApiKeyForCurrentProvider: false }
+            ? $" To start chatting, right-click me, open Settings, and add your {_assistant.ProviderName} API key."
+            : string.Empty;
         Say(
-            $"Hi! I'm in {Mode.DisplayName()} mode. Right-click me for options, drag me anywhere. Emergency stop: {EmergencyStopHotkey}.",
+            $"Hi! Hold {pushToTalk} and talk to me, or click me to type.{setup} Emergency stop: {EmergencyStopHotkey}.",
             "Cursor Assistant",
-            TimeSpan.FromSeconds(8));
+            TimeSpan.FromSeconds(setup.Length > 0 ? 12 : 8));
     }
 
     private void OnCompanionClicked()
     {
-        string awareness = _preferences.ScreenAwarenessEnabled ? "on" : "paused";
-        Say(
-            IsStopped
-                ? "I'm stopped. Right-click me and choose Resume when you're ready."
-                : $"{Mode.DisplayName()} mode, screen awareness {awareness}. Voice arrives in the next phase; right-click for what I can do today.",
-            "Cursor Assistant");
+        if (IsStopped)
+        {
+            Say("I'm stopped. Right-click me and choose Resume when you're ready.", "Cursor Assistant");
+            return;
+        }
+
+        OpenAskWindow();
     }
 
     private void OnModeChanged(OperatingMode mode)
@@ -315,6 +404,9 @@ internal sealed class CompanionHost : IDisposable
     {
         _showcase?.Cancel();
         _cursor.HideCursor();
+        _askWindow?.Close();
+        _assistant?.OnEmergencyStop();
+        _agentActivity = CompanionState.Idle;
         _audit.Record("emergency_stop", new Dictionary<string, string?> { ["reason"] = reason });
         AppLog.Warn($"Emergency stop engaged ({reason}).");
         RefreshVisuals();
@@ -327,7 +419,11 @@ internal sealed class CompanionHost : IDisposable
         _audit.Record("resume", new Dictionary<string, string?> { ["by"] = "user" });
         RefreshVisuals();
         _tray?.Refresh();
-        Say("Resumed.", "Cursor Assistant", TimeSpan.FromSeconds(3));
+        Say("Resumed. I've started a fresh conversation.", "Cursor Assistant", TimeSpan.FromSeconds(3));
+        if (_assistant is not null)
+        {
+            _ = _assistant.OnResumedAsync();
+        }
     }
 
     private void OnForegroundChanged(WindowInfo info)
@@ -384,7 +480,7 @@ internal sealed class CompanionHost : IDisposable
         _companion.MoveTo(Placement.ClampIntoWorkArea(new ScreenRect(x, y, size.Width, size.Height), monitor.WorkArea));
     }
 
-    private void Say(string text, string? title, TimeSpan? duration = null)
+    public void Say(string text, string? title, TimeSpan? duration = null)
     {
         ScreenRect anchor = _companion.Bounds;
         MonitorDescriptor monitor = DisplayService.ForWindow(_companion.Handle);
@@ -415,12 +511,18 @@ internal sealed class CompanionHost : IDisposable
 
     private void RefreshVisuals()
     {
+        // Safety states first, then the microphone (privacy), then previews, then what the assistant is doing.
         CompanionState shown = _stop.IsEngaged ? CompanionState.Error
             : _confirmationOpen ? CompanionState.AwaitingConfirmation
-            : _activity;
+            : _listening ? CompanionState.Listening
+            : _activity != CompanionState.Idle ? _activity
+            : _transcribing ? CompanionState.Thinking
+            : _agentActivity is CompanionState.Thinking or CompanionState.Acting or CompanionState.Browsing ? _agentActivity
+            : _speaking ? CompanionState.Speaking
+            : CompanionState.Idle;
         _orb.SetState(shown);
         _orb.SetMode(_modes.Current);
-        _orb.SetIndicators(microphoneActive: shown == CompanionState.Listening, stopped: _stop.IsEngaged);
+        _orb.SetIndicators(microphoneActive: _listening, stopped: _stop.IsEngaged);
     }
 
     // ---- Companion menu -----------------------------------------------------------------------
@@ -435,6 +537,16 @@ internal sealed class CompanionHost : IDisposable
             IsEnabled = false,
             FontWeight = FontWeights.SemiBold,
         });
+        menu.Items.Add(new Separator());
+
+        menu.Items.Add(Item($"Ask something...    (or hold {_assistant?.PushToTalk.Label ?? "Right Ctrl"})", OpenAskWindow));
+        if (_assistant is { IsBusy: true })
+        {
+            menu.Items.Add(Item("Interrupt", InterruptAssistant));
+        }
+
+        menu.Items.Add(Item("New conversation", () => _ = NewConversationAsync()));
+        menu.Items.Add(Item("Settings...", OpenSettings));
         menu.Items.Add(new Separator());
 
         var modes = new MenuItem { Header = "Mode" };
