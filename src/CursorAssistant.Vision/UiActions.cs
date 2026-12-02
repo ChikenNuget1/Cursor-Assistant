@@ -217,6 +217,54 @@ public static class UiActions
         }
     }
 
+    /// <summary>
+    /// The names of the items selected in a window's lists and trees (for example the files selected
+    /// in Explorer), lists first. Works whether or not the window has focus. Tabs are left out: the
+    /// selected tab is what the window title already shows.
+    /// </summary>
+    public static IReadOnlyList<string> SelectedItemNames(nint windowHandle, int max = 20)
+    {
+        var names = new List<string>();
+        try
+        {
+            AutomationElement root = AutomationElement.FromHandle(windowHandle);
+            var selectable = new PropertyCondition(AutomationElement.IsSelectionPatternAvailableProperty, true);
+            IEnumerable<AutomationElement> containers = root.FindAll(TreeScope.Subtree, selectable)
+                .Cast<AutomationElement>()
+                .Select(c => (Element: c, Type: c.Current.ControlType))
+                .Where(c => c.Type != ControlType.Tab)
+                .OrderBy(c => c.Type == ControlType.List || c.Type == ControlType.DataGrid || c.Type == ControlType.Table ? 0 : 1)
+                .Select(c => c.Element)
+                .ToList();
+            foreach (AutomationElement container in containers)
+            {
+                if (!container.TryGetCurrentPattern(SelectionPattern.Pattern, out object pattern))
+                {
+                    continue;
+                }
+
+                foreach (AutomationElement item in ((SelectionPattern)pattern).Current.GetSelection())
+                {
+                    string name = item.Current.Name ?? string.Empty;
+                    if (name.Length > 0)
+                    {
+                        names.Add(name);
+                    }
+
+                    if (names.Count >= max)
+                    {
+                        return names;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (WindowTextReader.IsUiaFailure(ex))
+        {
+        }
+
+        return names;
+    }
+
     private static bool HasFocusWithin(AutomationElement target)
     {
         AutomationElement? focused = AutomationElement.FocusedElement;

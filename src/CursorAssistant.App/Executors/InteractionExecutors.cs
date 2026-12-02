@@ -32,13 +32,23 @@ internal sealed record InteractionServices(
     IAssistantPointer Pointer);
 
 /// <summary>
-/// Shared flow for tools that operate the active window: resolve the live target during the preview
-/// (so the approval dialog names the real control and the risk reflects it), point at it, and check
-/// again just before acting.
+/// Shared flow for tools that operate a window. They act on the window the assistant read last (the
+/// one it planned for), not on whatever has focus, so the user can switch windows while the assistant
+/// works: resolve and check that window during the preview (so the approval dialog names the real
+/// control and the risk reflects it), point at it when it is visible, and check again just before
+/// acting. Accessibility actions never need the window in front; keyboard and mouse fallbacks borrow
+/// the front for a moment and give it back.
 /// </summary>
 internal abstract class WindowActionExecutor : IToolExecutor, IActionPreviewer
 {
     private static readonly TimeSpan UiaTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a keyboard or mouse fallback waits for the user to pause.</summary>
+    private static readonly TimeSpan BorrowWait = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long to watch for an app bringing itself to the front after being operated in the background.</summary>
+    private static readonly TimeSpan SelfActivationWait = TimeSpan.FromMilliseconds(250);
+
     private readonly ConcurrentDictionary<Guid, Prepared> _prepared = new();
 
     protected WindowActionExecutor(InteractionServices services)
@@ -50,53 +60,44 @@ internal abstract class WindowActionExecutor : IToolExecutor, IActionPreviewer
 
     protected InteractionServices Services { get; }
 
-    /// <summary>Whether the target application must be on the interaction allowlist.</summary>
+    /// <summary>Whether the target application must be one the assistant may operate (not blocked, not fullscreen, not a protected place).</summary>
     protected virtual bool RequiresInteractiveApplication => true;
 
     protected virtual bool RequiresElement => true;
 
     public async Task<ActionPreview> PreviewAsync(ValidatedAction action, CancellationToken cancellationToken)
     {
-        ObservationTarget target = await Services.Observation.ResolveTargetAsync(cancellationToken);
-        if (target.Window is null)
-        {
-            return ActionPreview.Refuse(target.Refusal!, DenialKind.BlockedApplication);
-        }
-
-        WindowSnapshot window = target.Window.Snapshot;
-        if (RequiresInteractiveApplication)
-        {
-            ApplicationCheck check = Services.Controller.Applications.CheckInteraction(window.ProcessName);
-            if (!check.IsAllowed)
-            {
-                return ActionPreview.Refuse(check.Reason, DenialKind.BlockedApplication);
-            }
-
-            // Games run fullscreen without a title bar; the assistant never sends them input. (A
-            // maximized window with an auto-hidden taskbar also covers the screen but keeps its title bar.)
-            if (window.IsFullscreen && !WindowInspector.HasTitleBar(target.Window.Handle))
-            {
-                return ActionPreview.Refuse(
-                    $"{window.ProcessName} is fullscreen, probably a game or a video. I don't operate fullscreen apps.",
-                    DenialKind.BlockedApplication);
-            }
-
-            TextCheck place = InteractionSafety.CheckWindowTitle(window.Title, Services.Controller.Paths);
-            if (!place.IsAllowed)
-            {
-                return ActionPreview.Refuse(place.Reason, place.Denial);
-            }
-        }
-
+        // The window it planned for is the one it read, wherever the user's focus is now.
+        WindowInfo? planned;
         UiElementRef? element = null;
+        string? problem;
         if (RequiresElement || action.Arguments.ContainsKey("element"))
         {
-            (element, string? problem) = Services.Session.ResolveElement(action.Arguments.GetValueOrDefault("element"), target.Window);
-            if (element is null)
-            {
-                return ActionPreview.Refuse(problem!);
-            }
+            (planned, element, problem) = Services.Session.ResolveElement(action.Arguments.GetValueOrDefault("element"));
+        }
+        else
+        {
+            (planned, problem) = Services.Session.ResolveTarget();
+        }
 
+        if (planned is null)
+        {
+            return ActionPreview.Refuse(problem!);
+        }
+
+        ObservationTarget target = Services.Observation.Recheck(planned);
+        if (target.Window is null)
+        {
+            return ActionPreview.Refuse(target.Refusal!, target.Denial);
+        }
+
+        if (CheckWindow(target.Window) is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (element is not null)
+        {
             string? stale = await Task.Run(() => UiActions.CheckStillValid(element), cancellationToken);
             if (stale is not null)
             {
@@ -111,6 +112,7 @@ internal abstract class WindowActionExecutor : IToolExecutor, IActionPreviewer
             preview = await NameSelectionAsync(preview, prepared, cancellationToken);
         }
 
+        WindowSnapshot window = target.Window.Snapshot;
         if (preview.Refusal is null && RequiresInteractiveApplication
             && (Services.Controller.Applications.MustAlwaysAsk(window.ProcessName) || InteractionSafety.IsCodeEditorWindow(window.Title)))
         {
@@ -130,7 +132,10 @@ internal abstract class WindowActionExecutor : IToolExecutor, IActionPreviewer
             }
 
             _prepared[action.RequestId] = prepared;
-            if (element is not null && element.Bounds.Width > 0)
+
+            // Point only where the control can be seen: pointing at a window hidden behind another one
+            // would show the wrong thing.
+            if (element is not null && element.Bounds.Width > 0 && WindowFocus.IsVisibleAt(target.Window.Handle, element.Bounds.Center))
             {
                 await Services.Pointer.PointAtAsync(element.Bounds.Center, cancellationToken);
             }
@@ -146,12 +151,22 @@ internal abstract class WindowActionExecutor : IToolExecutor, IActionPreviewer
             return ActionResult.Failure(action.RequestId, "The action was not prepared. Try again.");
         }
 
-        ObservationTarget now = await Services.Observation.ResolveTargetAsync(cancellationToken);
-        if (now.Window is null || now.Window.Handle != prepared.Window.Handle)
+        // The user may have switched windows while this was planned or approved; that is fine. The
+        // planned window must still be there, and still be one the assistant may operate.
+        ObservationTarget now = Services.Observation.Recheck(prepared.Window);
+        if (now.Window is null)
         {
-            return ActionResult.Failure(action.RequestId, "The active window changed before I could act. Nothing was done.");
+            return now.Denial == DenialKind.BlockedApplication
+                ? new ActionResult(action.RequestId, ActionStatus.Denied, now.Refusal!)
+                : ActionResult.Failure(action.RequestId, now.Refusal + " Nothing was done.");
         }
 
+        if (CheckWindow(now.Window) is { } refusal)
+        {
+            return new ActionResult(action.RequestId, ActionStatus.Denied, refusal.Refusal!);
+        }
+
+        prepared = prepared with { Window = now.Window };
         if (prepared.Element is not null)
         {
             string? stale = await Task.Run(() => UiActions.CheckStillValid(prepared.Element), cancellationToken);
@@ -160,10 +175,19 @@ internal abstract class WindowActionExecutor : IToolExecutor, IActionPreviewer
                 return ActionResult.Failure(action.RequestId, stale + " Nothing was done.");
             }
 
-            await Services.Pointer.PulseAsync();
+            if (WindowFocus.IsVisibleAt(prepared.Window.Handle, prepared.Element.Bounds.Center))
+            {
+                await Services.Pointer.PulseAsync();
+            }
         }
 
-        return await ActAsync(action, prepared, cancellationToken);
+        // Remember where the user is, and notice if they press a key or click while this runs.
+        nint userWindow = WindowFocus.Foreground();
+        using IDisposable watch = InputWatch.Acquire();
+        long activityBefore = InputWatch.LastPhysicalActivity;
+        ActionResult result = await ActAsync(action, prepared, cancellationToken);
+        await KeepUserWindowAsync(userWindow, activityBefore, prepared.Window.Handle);
+        return result;
     }
 
     protected abstract Task<ActionPreview> DescribeAsync(ValidatedAction action, Prepared prepared, CancellationToken cancellationToken);
@@ -183,16 +207,63 @@ internal abstract class WindowActionExecutor : IToolExecutor, IActionPreviewer
         }
     }
 
-    /// <summary>Brings the target to the front after the user has been idle. Returns a failure message, or null.</summary>
-    protected async Task<string?> TakeOverAsync(Prepared prepared, CancellationToken cancellationToken)
+    /// <summary>
+    /// Borrows the keyboard and mouse for one input: waits until the user pauses, remembers the window
+    /// they were in, and brings the target to the front. Send input only while
+    /// <see cref="FocusLease.StillInFront"/> holds; disposing the lease gives the user's window back.
+    /// </summary>
+    protected async Task<(FocusLease? Lease, string? Problem)> BorrowFocusAsync(Prepared prepared, CancellationToken cancellationToken)
     {
-        if (!await InputInjector.WaitForIdleAsync(TimeSpan.FromSeconds(4), cancellationToken))
+        if (!await InputInjector.WaitForIdleAsync(BorrowWait, cancellationToken))
         {
-            return "You were using the keyboard or mouse, so I didn't take over. Ask me again when you're ready.";
+            return (null, "You kept using the keyboard or mouse, so I didn't take over. Ask me again when you're ready.");
         }
 
-        bool active = await Services.Dispatcher.InvokeAsync(() => WindowActivator.Activate(prepared.Window.Handle), DispatcherPriority.Send, cancellationToken);
-        return active ? null : "Windows wouldn't let me bring that window to the front. Click it once, then ask again.";
+        nint target = prepared.Window.Handle;
+        nint previous = WindowFocus.Foreground();
+        bool active = await Services.Dispatcher.InvokeAsync(() => WindowActivator.Activate(target), DispatcherPriority.Send, cancellationToken);
+        var lease = new FocusLease(Services.Dispatcher, target, previous == target ? 0 : previous, InputWatch.LastPhysicalActivity);
+        if (!active)
+        {
+            await lease.DisposeAsync();
+            return (null, "Windows wouldn't let me bring that window to the front. Click it once, then ask again.");
+        }
+
+        return (lease, null);
+    }
+
+    /// <summary>
+    /// Pressing a control through accessibility often brings its app to the front: Windows' helpers
+    /// for classic controls focus the window first, and Store apps activate themselves. If the user was
+    /// in another window and has not pressed a key or clicked since, give them their window back.
+    /// </summary>
+    private async Task KeepUserWindowAsync(nint userWindow, long activityBefore, nint target)
+    {
+        if (userWindow == 0 || userWindow == target)
+        {
+            return;
+        }
+
+        if (!await Task.Run(() => SpinWait.SpinUntil(() => WindowFocus.IsInFront(target), SelfActivationWait)))
+        {
+            return;
+        }
+
+        bool restored = false;
+        for (int attempt = 0; attempt < 3 && !restored; attempt++)
+        {
+            // Let the app finish activating first, or it takes the front straight back.
+            await Task.Delay(attempt == 0 ? 50 : 150);
+
+            // Only while the user hasn't moved on and their window is still open (the approval
+            // dialog, for one, has closed by now).
+            if (InputWatch.LastPhysicalActivity != activityBefore || !WindowFocus.IsInFront(target) || !NativeMethods.IsWindowVisible(userWindow))
+            {
+                return;
+            }
+
+            restored = await Services.Dispatcher.InvokeAsync(() => WindowActivator.GiveBack(userWindow), DispatcherPriority.Send);
+        }
     }
 
     protected static string Describe(Prepared prepared)
@@ -202,31 +273,104 @@ internal abstract class WindowActionExecutor : IToolExecutor, IActionPreviewer
         return title.Length == 0 ? prepared.Window.Snapshot.ProcessName : $"{prepared.Window.Snapshot.ProcessName} (\"{title}\")";
     }
 
+    /// <summary>The rules for operating a window, applied whether or not it is in front. Null when it may be operated.</summary>
+    private ActionPreview? CheckWindow(WindowInfo target)
+    {
+        if (!RequiresInteractiveApplication)
+        {
+            return null;
+        }
+
+        WindowSnapshot window = target.Snapshot;
+        ApplicationCheck check = Services.Controller.Applications.CheckInteraction(window.ProcessName);
+        if (!check.IsAllowed)
+        {
+            return ActionPreview.Refuse(check.Reason, DenialKind.BlockedApplication);
+        }
+
+        // Games run fullscreen without a title bar; the assistant never sends them input. (A
+        // maximized window with an auto-hidden taskbar also covers the screen but keeps its title bar.)
+        if (window.IsFullscreen && !WindowInspector.HasTitleBar(target.Handle))
+        {
+            return ActionPreview.Refuse(
+                $"{window.ProcessName} is fullscreen, probably a game or a video. I don't operate fullscreen apps.",
+                DenialKind.BlockedApplication);
+        }
+
+        TextCheck place = InteractionSafety.CheckWindowTitle(window.Title, Services.Controller.Paths);
+        return place.IsAllowed ? null : ActionPreview.Refuse(place.Reason, place.Denial);
+    }
+
     /// <summary>
     /// A destructive action usually acts on whatever is selected (a file in Explorer, say). Name it in
-    /// the dialog, and refuse if it is one of the assistant's own files or a protected folder.
+    /// the dialog, and refuse if it is one of the assistant's own files or a protected folder. The
+    /// selection is read from the target window itself, so this works when it is in the background.
     /// </summary>
     private async Task<ActionPreview> NameSelectionAsync(ActionPreview preview, Prepared prepared, CancellationToken cancellationToken)
     {
-        string? selected = await Task.Run(() => UiActions.FocusedItemName(prepared.Window.ProcessId), cancellationToken);
-        if (string.IsNullOrWhiteSpace(selected) || selected == prepared.Element?.Name)
+        List<string> selected;
+        try
+        {
+            selected = await Task.Run(
+                () =>
+                {
+                    var names = new List<string>();
+                    if (UiActions.FocusedItemName(prepared.Window.ProcessId) is { } focused)
+                    {
+                        names.Add(focused);
+                    }
+
+                    names.AddRange(UiActions.SelectedItemNames(prepared.Window.Handle));
+                    return names.Where(n => n != prepared.Element?.Name).Distinct(StringComparer.Ordinal).ToList();
+                },
+                cancellationToken).WaitAsync(UiaTimeout, cancellationToken);
+        }
+        catch (TimeoutException)
         {
             return preview;
         }
 
-        if (InteractionSafety.IsProtectedName(selected, Services.Controller.Paths))
+        if (selected.Count == 0)
         {
-            return ActionPreview.Refuse($"The selected item, '{selected}', is one of the assistant's own files or a protected folder.", DenialKind.SelfProtection);
+            return preview;
         }
 
-        string shown = selected.Length <= 80 ? selected : selected[..80] + "...";
-        return preview with { Summary = $"{preview.Summary} (selected: '{shown}')" };
+        string? protectedName = selected.FirstOrDefault(n => InteractionSafety.IsProtectedName(n, Services.Controller.Paths));
+        if (protectedName is not null)
+        {
+            return ActionPreview.Refuse($"The selected item, '{protectedName}', is one of the assistant's own files or a protected folder.", DenialKind.SelfProtection);
+        }
+
+        string first = selected[0].Length <= 80 ? selected[0] : selected[0][..80] + "...";
+        string more = selected.Count > 1 ? $" and {selected.Count - 1} more" : string.Empty;
+        return preview with { Summary = $"{preview.Summary} (selected: '{first}'{more})" };
     }
 
     internal sealed record Prepared(WindowInfo Window, UiElementRef? Element, DateTime At);
 }
 
-internal sealed partial class ClickExecutor(InteractionServices services, bool allowPointerFallback) : WindowActionExecutor(services)
+/// <summary>
+/// The front of the screen, borrowed for one keyboard or mouse input. Disposing it brings back the
+/// window the user was in, unless they have moved on themselves (switched windows, pressed a key, or
+/// clicked). Physical input is only noticed while an <see cref="InputWatch"/> lease is held.
+/// </summary>
+internal sealed class FocusLease(Dispatcher dispatcher, nint target, nint previous, long activityBaseline) : IAsyncDisposable
+{
+    /// <summary>True while input sent now goes to the target window; check it right before every send.</summary>
+    public bool StillInFront => WindowFocus.IsInFront(target);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (previous == 0 || !StillInFront || InputWatch.LastPhysicalActivity != activityBaseline || !NativeMethods.IsWindowVisible(previous))
+        {
+            return;
+        }
+
+        await dispatcher.InvokeAsync(() => WindowActivator.GiveBack(previous), DispatcherPriority.Send);
+    }
+}
+
+internal sealed class ClickExecutor(InteractionServices services, bool allowPointerFallback) : WindowActionExecutor(services)
 {
     public override string ToolName => ToolCatalog.Click.Name;
 
@@ -273,28 +417,26 @@ internal sealed partial class ClickExecutor(InteractionServices services, bool a
             return ActionResult.Failure(action.RequestId, $"{element.Describe()} has no visible place to click.");
         }
 
-        string? problem = await TakeOverAsync(prepared, cancellationToken);
-        if (problem is not null)
+        (FocusLease? lease, string? problem) = await BorrowFocusAsync(prepared, cancellationToken);
+        if (lease is null)
         {
-            return ActionResult.Failure(action.RequestId, problem);
+            return ActionResult.Failure(action.RequestId, problem!);
         }
 
-        // The click must land on the intended window, never on something covering it (including this app).
-        nint hit = GetAncestor(WindowFromPoint(new POINT { X = point.Value.X, Y = point.Value.Y }), 2);
-        if (hit != prepared.Window.Handle)
+        await using (lease)
         {
-            return ActionResult.Failure(action.RequestId, "Something is covering that spot, so I didn't click.");
+            // The click must land on the intended window, never on something covering it (including
+            // this app), and never after the user has switched away.
+            if (!lease.StillInFront || !WindowFocus.IsVisibleAt(prepared.Window.Handle, point.Value))
+            {
+                return ActionResult.Failure(action.RequestId, "Something is covering that spot or another window took over, so I didn't click.");
+            }
+
+            await Task.Run(() => InputInjector.Click(point.Value), cancellationToken);
         }
 
-        await Task.Run(() => InputInjector.Click(point.Value), cancellationToken);
         return ActionResult.Success(action.RequestId, $"Clicked {element.Describe()} with the mouse and put your pointer back.");
     }
-
-    [LibraryImport("user32.dll")]
-    private static partial nint WindowFromPoint(POINT point);
-
-    [LibraryImport("user32.dll")]
-    private static partial nint GetAncestor(nint hwnd, uint flags);
 }
 
 internal sealed class SetTextExecutor(InteractionServices services) : WindowActionExecutor(services)
@@ -339,34 +481,45 @@ internal sealed class SetTextExecutor(InteractionServices services) : WindowActi
             return ActionResult.Failure(action.RequestId, result.Detail);
         }
 
-        // Keyboard fallback: only after the user is idle, and it stops the moment they type or click.
-        string? problem = await TakeOverAsync(prepared, cancellationToken);
-        if (problem is not null)
+        // Keyboard fallback: only after the user is idle, and it stops the moment they type or click
+        // or the window loses the keyboard (ExecuteAsync holds the input watch).
+        (FocusLease? lease, string? problem) = await BorrowFocusAsync(prepared, cancellationToken);
+        if (lease is null)
         {
-            return ActionResult.Failure(action.RequestId, problem);
+            return ActionResult.Failure(action.RequestId, problem!);
         }
 
-        using IDisposable watch = InputWatch.Acquire();
-        if (!await Task.Run(() => UiActions.TryFocus(element), cancellationToken))
+        int typed;
+        await using (lease)
         {
-            // Select-all and typing anywhere else could replace the wrong text.
-            return ActionResult.Failure(action.RequestId, $"I couldn't put the cursor in {element.Describe()}, so I didn't type anything.");
-        }
-
-        long baseline = InputWatch.LastPhysicalActivity;
-        int typed = await Task.Run(
-            () =>
+            if (!await Task.Run(() => UiActions.TryFocus(element), cancellationToken) || !lease.StillInFront)
             {
-                HotkeyGesture.TryParse("Ctrl+A", out HotkeyGesture selectAll);
-                InputInjector.Press(selectAll);
-                Thread.Sleep(40);
-                return InputInjector.Type(text, baseline, cancellationToken);
-            },
-            cancellationToken);
+                // Select-all and typing anywhere else could replace the wrong text.
+                return ActionResult.Failure(action.RequestId, $"I couldn't put the cursor in {element.Describe()}, so I didn't type anything.");
+            }
+
+            long baseline = InputWatch.LastPhysicalActivity;
+            typed = await Task.Run(
+                () =>
+                {
+                    if (InputWatch.LastPhysicalActivity > baseline || !lease.StillInFront)
+                    {
+                        return 0;
+                    }
+
+                    HotkeyGesture.TryParse("Ctrl+A", out HotkeyGesture selectAll);
+                    InputInjector.Press(selectAll);
+                    Thread.Sleep(40);
+                    return InputInjector.Type(text, baseline, () => lease.StillInFront, cancellationToken);
+                },
+                cancellationToken);
+        }
 
         if (typed < text.Length)
         {
-            return ActionResult.Failure(action.RequestId, $"I stopped typing because you used the keyboard or mouse; {typed} of {text.Length} characters were typed.");
+            return ActionResult.Failure(
+                action.RequestId,
+                $"I stopped typing because you used the keyboard or mouse or another window took over; {typed} of {text.Length} characters were typed.");
         }
 
         bool confirmed = await Task.Run(() => UiTextProbe.Contains(element, text), cancellationToken);
@@ -384,8 +537,12 @@ internal sealed class PressKeysExecutor(InteractionServices services) : WindowAc
 
     protected override bool RequiresElement => false;
 
-    protected override Task<ActionPreview> DescribeAsync(ValidatedAction action, Prepared prepared, CancellationToken cancellationToken) =>
-        Task.FromResult(new ActionPreview($"Press {action.Argument("keys")} in {Describe(prepared)}", InteractionSafety.KeyRisk(action.Argument("keys"))));
+    protected override Task<ActionPreview> DescribeAsync(ValidatedAction action, Prepared prepared, CancellationToken cancellationToken)
+    {
+        // Keys go to whichever window is in front, so a window in the background comes forward for a moment.
+        string borrow = WindowFocus.IsInFront(prepared.Window.Handle) ? string.Empty : " (brings it to the front for a moment)";
+        return Task.FromResult(new ActionPreview($"Press {action.Argument("keys")} in {Describe(prepared)}{borrow}", InteractionSafety.KeyRisk(action.Argument("keys"))));
+    }
 
     protected override async Task<ActionResult> ActAsync(ValidatedAction action, Prepared prepared, CancellationToken cancellationToken)
     {
@@ -395,13 +552,26 @@ internal sealed class PressKeysExecutor(InteractionServices services) : WindowAc
             return ActionResult.Failure(action.RequestId, $"'{keys}' is not a key I can press.");
         }
 
-        string? problem = await TakeOverAsync(prepared, cancellationToken);
-        if (problem is not null)
+        (FocusLease? lease, string? problem) = await BorrowFocusAsync(prepared, cancellationToken);
+        if (lease is null)
         {
-            return ActionResult.Failure(action.RequestId, problem);
+            return ActionResult.Failure(action.RequestId, problem!);
         }
 
-        await Task.Run(() => InputInjector.Press(gesture), cancellationToken);
+        await using (lease)
+        {
+            // Checked right before sending: if the user switched windows, the key would land in theirs.
+            if (!lease.StillInFront)
+            {
+                return ActionResult.Failure(action.RequestId, $"Another window took over before I pressed {keys}, so I didn't press it.");
+            }
+
+            await Task.Run(() => InputInjector.Press(gesture), cancellationToken);
+
+            // Let the app handle the key before the user's window comes back.
+            await Task.Delay(60, cancellationToken);
+        }
+
         return ActionResult.Success(action.RequestId, $"Pressed {keys} in {Describe(prepared)}.");
     }
 }

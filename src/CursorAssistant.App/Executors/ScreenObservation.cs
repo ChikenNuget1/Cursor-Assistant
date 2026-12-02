@@ -4,18 +4,20 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using CursorAssistant.App.Platform;
 using CursorAssistant.Core.Desktop;
+using CursorAssistant.Security;
 using CursorAssistant.Security.Applications;
 using CursorAssistant.Vision;
 
 namespace CursorAssistant.App.Executors;
 
 /// <summary>What an observation tool may look at, or why it may not.</summary>
-internal sealed record ObservationTarget(WindowInfo? Window, string? Refusal);
+internal sealed record ObservationTarget(WindowInfo? Window, string? Refusal, DenialKind Denial = DenialKind.BlockedApplication);
 
 /// <summary>
 /// Shared rules for every tool that looks at the screen: it targets the window the user is working
-/// in (never the assistant's own), refuses private applications, lights the SCREEN badge every time,
-/// and hides the assistant's own windows from screenshots. Nothing captured is written to disk.
+/// in, or a window the assistant chose from window.list (never the assistant's own), refuses private
+/// applications, lights the SCREEN badge every time, and hides the assistant's own windows from
+/// screenshots. Nothing captured is written to disk.
 /// </summary>
 internal sealed class ScreenObservation
 {
@@ -50,6 +52,36 @@ internal sealed class ScreenObservation
 
         return new ObservationTarget(window, null);
     }
+
+    /// <summary>
+    /// Looks again at a window chosen earlier (from window.list or a reading), whether or not it is in
+    /// front: it must still be open, still belong to the same process, and not be private.
+    /// </summary>
+    public ObservationTarget Recheck(WindowInfo planned)
+    {
+        WindowInfo? now = WindowInspector.Describe(planned.Handle);
+        if (!IsSameWindow(planned, now) || now!.ProcessId == Environment.ProcessId)
+        {
+            return new ObservationTarget(
+                null,
+                $"The {planned.Snapshot.ProcessName} window has closed or changed since I last looked. List or read the windows again.",
+                DenialKind.InvalidArguments);
+        }
+
+        if (_applications.IsPrivate(now.Snapshot.ProcessName))
+        {
+            return new ObservationTarget(null, $"That window belongs to {now.Snapshot.ProcessName}, which is private: I never look at it. Ask the user to describe what they need.");
+        }
+
+        return new ObservationTarget(now, null);
+    }
+
+    /// <summary>A window handle can be reused after its window closes; the process and class must match too.</summary>
+    public static bool IsSameWindow(WindowInfo planned, WindowInfo? now) =>
+        now is not null
+        && now.Handle == planned.Handle
+        && now.ProcessId == planned.ProcessId
+        && string.Equals(now.ClassName, planned.ClassName, StringComparison.Ordinal);
 
     public Task IndicateAsync() => _dispatcher.InvokeAsync(_indicate).Task;
 

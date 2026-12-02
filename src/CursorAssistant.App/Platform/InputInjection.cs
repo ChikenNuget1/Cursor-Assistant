@@ -296,15 +296,18 @@ internal static unsafe partial class InputInjector
         SetCursorPos(original.X, original.Y);
     }
 
-    /// <summary>Types text into the focused control. Returns how many characters were typed before any interruption.</summary>
-    public static int Type(string text, long startedAfterActivity, CancellationToken cancellationToken)
+    /// <summary>
+    /// Types text into the focused control. Stops as soon as the user types or clicks, or the target
+    /// window loses the keyboard (<paramref name="stillOnTarget"/>). Returns how many characters were typed.
+    /// </summary>
+    public static int Type(string text, long startedAfterActivity, Func<bool> stillOnTarget, CancellationToken cancellationToken)
     {
         int typed = 0;
         Input* pair = stackalloc Input[2];
         foreach (char c in text)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (InputWatch.LastPhysicalActivity > startedAfterActivity)
+            if (InputWatch.LastPhysicalActivity > startedAfterActivity || !stillOnTarget())
             {
                 break;
             }
@@ -331,6 +334,27 @@ internal static unsafe partial class InputInjector
         }
 
         return typed;
+    }
+
+    /// <summary>
+    /// Holds Alt down while <paramref name="action"/> runs. Windows lets a program take the foreground
+    /// while Alt is down (that is how Alt+Tab works); the key down and key up land in different
+    /// windows, so neither sees an Alt press of its own.
+    /// </summary>
+    public static T WithAltHeld<T>(Func<T> action)
+    {
+        Input* key = stackalloc Input[1];
+        key[0] = KeyInput(0x12, 0, 0);
+        SendInput(1, key, sizeof(Input));
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            key[0] = KeyInput(0x12, 0, KeyUp);
+            SendInput(1, key, sizeof(Input));
+        }
     }
 
     /// <summary>Presses a shortcut such as Ctrl+S (modifiers down, key, modifiers up in reverse).</summary>
@@ -454,6 +478,38 @@ internal static unsafe partial class InputInjector
     private static partial bool GetLastInputInfo(ref LastInputInfo info);
 }
 
+/// <summary>Which top-level window has the keyboard, and which one is visible at a point on screen.</summary>
+internal static partial class WindowFocus
+{
+    private const uint RootAncestor = 2;
+
+    /// <summary>The top-level window that has the keyboard, or 0.</summary>
+    public static nint Foreground()
+    {
+        nint foreground = NativeMethods.GetForegroundWindow();
+        if (foreground == 0)
+        {
+            return 0;
+        }
+
+        nint root = GetAncestor(foreground, RootAncestor);
+        return root == 0 ? foreground : root;
+    }
+
+    /// <summary>Whether keys sent now would go to this top-level window.</summary>
+    public static bool IsInFront(nint window) => window != 0 && Foreground() == window;
+
+    /// <summary>Whether a click at this point would land on this top-level window, rather than on something covering it.</summary>
+    public static bool IsVisibleAt(nint window, ScreenPoint point) =>
+        window != 0 && GetAncestor(WindowFromPoint(new POINT { X = point.X, Y = point.Y }), RootAncestor) == window;
+
+    [LibraryImport("user32.dll")]
+    private static partial nint WindowFromPoint(POINT point);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetAncestor(nint hwnd, uint flags);
+}
+
 /// <summary>Brings a window to the front, working within Windows' foreground rules. Call on the UI thread.</summary>
 internal static partial class WindowActivator
 {
@@ -488,6 +544,23 @@ internal static partial class WindowActivator
             }
         }
 
+        return SpinWait.SpinUntil(() => NativeMethods.GetForegroundWindow() == hwnd, TimeSpan.FromMilliseconds(400));
+    }
+
+    /// <summary>
+    /// Gives the foreground back to the window the user was in after an app took it while the
+    /// assistant worked. Windows often refuses an ordinary hand-over right after an app activates
+    /// itself, so this falls back to holding Alt for the moment of the switch. Call on the UI thread,
+    /// and only for the user's own window.
+    /// </summary>
+    public static bool GiveBack(nint hwnd)
+    {
+        if (Activate(hwnd))
+        {
+            return true;
+        }
+
+        InputInjector.WithAltHeld(() => SetForegroundWindow(hwnd));
         return SpinWait.SpinUntil(() => NativeMethods.GetForegroundWindow() == hwnd, TimeSpan.FromMilliseconds(400));
     }
 
