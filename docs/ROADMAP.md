@@ -78,7 +78,7 @@ from screen context. Verified: UI Automation reading of a real window, real scre
 exclusion (100% visible to 0%), image transport to both providers against recorded requests.
 Not yet verified: a live conversation that uses the screen tools.
 
-### Phase 4: Computer interaction (branch `feature/phase-4-computer-interaction`)
+### Phase 4: Computer interaction (merged; follow-up on `feature/launch-installed-apps`)
 - [x] UIA-pattern executors: `ui.click` (invoke, toggle, select, expand), `ui.set_text` (value
       pattern with read-back), `ui.press_keys` (allowlisted keys only), `ui.scroll`
       ([ADR 0007](adr/0007-operating-applications.md))
@@ -100,10 +100,14 @@ Not yet verified: a live conversation that uses the screen tools.
       delay; gateway runs one request at a time (randomized layout dropped, see ADR 0007)
 - [x] Settings and preferences sealed with an HMAC key from the secret store; tampering detected
 - [x] Emergency stop cancels a pending approval and queued requests, and stops typing mid-string
+- [x] `app.launch` opens any Start-menu app by name, asking every time, except blocked or private
+      apps, command-line programs, installers, and shortcuts to documents, scripts, links, or system
+      folders (`launchInstalledApplications`, [ADR 0008](adr/0008-launching-installed-applications.md))
 
 **Milestone M4 (reached, pending a live API key):** verified end to end against real Calculator
 through the gateway (read, five approved clicks, display read back) with the opt-in test
-`InteractionEndToEndTests`; every interaction tool is denied in Companion mode (unit tests). Not yet
+`InteractionEndToEndTests`, and Calculator opened from its Start-menu entry with the opt-in test in
+`LaunchApplicationTests`; every interaction tool is denied in Companion mode (unit tests). Not yet
 verified: the keyboard fallback in a real app, and "open Notepad and type a heading" in a live
 conversation.
 

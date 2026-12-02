@@ -267,6 +267,12 @@ From Co-pilot mode the assistant can act in other applications ([ADR 0007](adr/0
 | `ui.press_keys` | Presses one allowlisted key or shortcut | Sensitive |
 | `ui.scroll` | Scrolls the window or a numbered area | Reversible |
 | `window.list` / `window.focus` / `window.arrange` | Lists, brings forward, minimizes, maximizes, restores, or moves windows between monitors | Read-only / reversible |
+| `app.launch` | Opens an installed application by its Start-menu name | Sensitive; always asks unless the name is on the policy's allowlist |
+
+`app.launch` never passes the model's text to Windows: the broker matches the name against the Start
+menu's application list and checks what the entry really runs (no terminals, command-line programs,
+installers, system tools, or shortcuts to documents, scripts, or links) before asking
+([ADR 0008](adr/0008-launching-installed-applications.md)).
 
 The flow adds one step to section 4.1: before asking the user, the gateway asks the executor for a
 **preview**. The executor resolves the live window and element (same window as the reading, at most
