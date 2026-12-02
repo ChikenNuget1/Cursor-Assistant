@@ -22,8 +22,11 @@ public static partial class InteractionSafety
         "dont save", "close without saving", "send", "submit", "post", "publish", "pay", "purchase", "buy",
         "order", "checkout", "check out", "transfer", "confirm", "sign out", "log out", "logout", "reset",
         "overwrite", "replace all", "empty", "clear all", "terminate", "end task", "kill", "restart",
-        "reboot", "shut down", "shutdown",
+        "reboot", "shut down", "shutdown", "run anyway", "keep anyway", "keep dangerous file",
     ];
+
+    /// <summary>Window titles of editors that run code inside otherwise ordinary apps (Office's macro editor).</summary>
+    private static readonly string[] CodeEditorTitles = ["Microsoft Visual Basic for Applications"];
 
     /// <summary>
     /// The risk of clicking a control with this name: destructive if its label says so (always asks,
@@ -55,6 +58,10 @@ public static partial class InteractionSafety
     /// its title: a file manager open on such a folder, or an editor with one of those files or folders
     /// open. Any app can be operated, so this keeps the assistant's code and settings out of reach.
     /// </summary>
+    /// <summary>Whether a window is a code or macro editor hosted by an app that isn't one, so every action there asks.</summary>
+    public static bool IsCodeEditorWindow(string? title) =>
+        title is not null && CodeEditorTitles.Any(t => title.Contains(t, StringComparison.OrdinalIgnoreCase));
+
     public static TextCheck CheckWindowTitle(string? title, PathGuard paths)
     {
         string text = title ?? string.Empty;

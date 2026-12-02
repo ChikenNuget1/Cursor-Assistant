@@ -112,9 +112,9 @@ internal abstract class WindowActionExecutor : IToolExecutor, IActionPreviewer
         }
 
         if (preview.Refusal is null && RequiresInteractiveApplication
-            && !Services.Controller.Applications.IsExplicitlyInteractive(window.ProcessName))
+            && (Services.Controller.Applications.MustAlwaysAsk(window.ProcessName) || InteractionSafety.IsCodeEditorWindow(window.Title)))
         {
-            // Operator mode may skip approvals only for applications the policy names.
+            // Apps that can run commands ask even when Operator mode skips approvals elsewhere.
             preview = preview with { AlwaysAsk = true };
         }
 

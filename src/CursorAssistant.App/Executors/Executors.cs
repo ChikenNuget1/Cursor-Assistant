@@ -161,8 +161,9 @@ internal sealed class OpenUrlExecutor : IToolExecutor
 
 /// <summary>
 /// Opens an application by name. An allowlisted name runs its policy command; any other name is
-/// matched against the Start menu, and the match is checked for what it really runs before the user
-/// is asked (always). The agent's text is only ever used to find the entry: no paths or arguments.
+/// matched against the Start menu, and the match is checked for what it really runs before anything
+/// else (asking, or Operator mode's auto-approval). The agent's text is only ever used to find the
+/// entry: no paths or arguments.
 /// </summary>
 internal sealed class LaunchApplicationExecutor(ApplicationGuard guard, InstalledApps installed) : IToolExecutor, IActionPreviewer
 {
@@ -215,7 +216,7 @@ internal sealed class LaunchApplicationExecutor(ApplicationGuard guard, Installe
         }
 
         _prepared[action.RequestId] = new Prepared(check, app, DateTime.UtcNow);
-        return new ActionPreview($"Open {app.Name}", RiskLevel.Sensitive) { AlwaysAsk = true };
+        return new ActionPreview($"Open {app.Name}", RiskLevel.Sensitive);
     }
 
     public Task<ActionResult> ExecuteAsync(ValidatedAction action, CancellationToken cancellationToken)

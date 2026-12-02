@@ -80,6 +80,27 @@ public sealed partial class InteractionEndToEndTests : IDisposable
     [EndToEndFact]
     public async Task The_assistant_can_operate_calculator_through_the_gateway()
     {
+        await OperateCalculatorAsync();
+
+        // Co-pilot asks before every click, and the dialog names the real control in the real app.
+        Assert.Equal(5, _prompt.Requests.Count);
+        Assert.Contains(_prompt.Requests, r => r.Summary.StartsWith("Click 'Seven' (button) in CalculatorApp", StringComparison.Ordinal));
+        Assert.All(_prompt.Requests, r => Assert.Equal(RiskLevel.Sensitive, r.Risk));
+    }
+
+    [EndToEndFact]
+    public async Task In_operator_mode_it_operates_calculator_without_asking()
+    {
+        _modes.SetByUser(OperatingMode.Operator);
+
+        await OperateCalculatorAsync();
+
+        Assert.Empty(_prompt.Requests);
+    }
+
+    /// <summary>Opens Calculator, works out 7 + 2 through the gateway, checks the display, and closes it.</summary>
+    private async Task OperateCalculatorAsync()
+    {
         Assert.True(Process.GetProcessesByName("CalculatorApp").Length == 0, "Close Calculator before running this test; it must not touch your own window.");
 
         Process.Start(new ProcessStartInfo("calc.exe") { UseShellExecute = true })?.Dispose();
@@ -99,11 +120,6 @@ public sealed partial class InteractionEndToEndTests : IDisposable
 
             ActionResult reading = await _gateway.RequestAsync(Request("screen.read_window"));
             Assert.Contains("Display is 9", reading.Output, StringComparison.Ordinal);
-
-            // Co-pilot asks before every click, and the dialog names the real control in the real app.
-            Assert.Equal(5, _prompt.Requests.Count);
-            Assert.Contains(_prompt.Requests, r => r.Summary.StartsWith("Click 'Seven' (button) in CalculatorApp", StringComparison.Ordinal));
-            Assert.All(_prompt.Requests, r => Assert.Equal(RiskLevel.Sensitive, r.Risk));
         }
         finally
         {

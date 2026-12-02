@@ -32,6 +32,10 @@ public sealed class InteractionSafetyTests : IDisposable
     [InlineData("Uninstall")]
     [InlineData("Sign out")]
     [InlineData("Replace All")]
+    [InlineData("Restart now")]
+    [InlineData("Shut down")]
+    [InlineData("Run anyway")]
+    [InlineData("Keep anyway")]
     public void Controls_labelled_as_destructive_always_need_approval(string name)
     {
         Assert.Equal(RiskLevel.Destructive, InteractionSafety.ClickRisk(name));
@@ -149,15 +153,24 @@ public sealed class InteractionPermissionTests : IDisposable
 
         Assert.Equal(DenialKind.ModeTooLow, controller.Evaluate(Request("ui.click", ("element", "#3")), Companion).Denial);
         Assert.Equal(DecisionOutcome.RequiresConfirmation, controller.Evaluate(Request("ui.click", ("element", "#3")), CoPilot).Outcome);
-        Assert.Equal(DecisionOutcome.RequiresConfirmation, controller.Evaluate(Request("ui.set_text", ("element", "#3"), ("text", "hi")), Operator).Outcome);
+        Assert.Equal(DecisionOutcome.RequiresConfirmation, controller.Evaluate(Request("ui.set_text", ("element", "#3"), ("text", "hi")), CoPilot).Outcome);
         Assert.Equal(DecisionOutcome.Allowed, controller.Evaluate(Request("ui.scroll", ("direction", "down")), CoPilot).Outcome);
         Assert.Equal(DecisionOutcome.Allowed, controller.Evaluate(Request("window.list"), Companion).Outcome);
     }
 
     [Fact]
-    public void Operator_mode_can_skip_approval_for_sensitive_but_never_destructive_actions()
+    public void Operator_mode_asks_for_everything_if_the_policy_turns_auto_approval_off()
     {
-        PermissionController controller = _env.CreateController(doc => doc.AutoApproveSensitiveInOperatorMode = true);
+        PermissionController controller = _env.CreateController(doc => doc.AutoApproveSensitiveInOperatorMode = false);
+
+        Assert.Equal(DecisionOutcome.RequiresConfirmation, controller.Evaluate(Request("ui.click", ("element", "#3")), Operator).Outcome);
+        Assert.True(controller.RequiresConfirmation(RiskLevel.Sensitive, OperatingMode.Operator));
+    }
+
+    [Fact]
+    public void Operator_mode_skips_approval_for_sensitive_but_never_destructive_actions()
+    {
+        PermissionController controller = _env.CreateController();
 
         Assert.Equal(DecisionOutcome.Allowed, controller.Evaluate(Request("ui.click", ("element", "#3")), Operator).Outcome);
         Assert.False(controller.RequiresConfirmation(RiskLevel.Sensitive, OperatingMode.Operator));
@@ -210,7 +223,8 @@ public sealed class InteractionTargetTests
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
             blocked,
             privateApps,
-            new HashSet<string>(interactive, StringComparer.OrdinalIgnoreCase));
+            new HashSet<string>(interactive, StringComparer.OrdinalIgnoreCase),
+            alwaysAskApplications: new HashSet<string>(DefaultPolicy.AlwaysAskApplications, StringComparer.OrdinalIgnoreCase));
     }
 
     [Theory]
@@ -224,7 +238,21 @@ public sealed class InteractionTargetTests
         ApplicationGuard guard = CreateGuard();
 
         Assert.True(guard.CheckInteraction(name).IsAllowed);
-        Assert.False(guard.IsExplicitlyInteractive(name));
+    }
+
+    [Theory]
+    [InlineData("explorer", true)]
+    [InlineData("Code.exe", true)]
+    [InlineData("Code - Insiders", true)]
+    [InlineData("devenv", true)]
+    [InlineData("pycharm64", true)]
+    [InlineData("notepad++", true)]
+    [InlineData("notepad", false)]
+    [InlineData("chrome", false)]
+    [InlineData("WINWORD", false)]
+    public void Apps_that_can_run_commands_always_ask(string name, bool alwaysAsks)
+    {
+        Assert.Equal(alwaysAsks, CreateGuard().MustAlwaysAsk(name));
     }
 
     [Fact]
@@ -233,7 +261,6 @@ public sealed class InteractionTargetTests
         ApplicationGuard guard = CreateGuard("notepad", "mspaint");
 
         Assert.True(guard.CheckInteraction("notepad.exe").IsAllowed);
-        Assert.True(guard.IsExplicitlyInteractive("Notepad"));
         ApplicationCheck explorer = guard.CheckInteraction("explorer");
         Assert.False(explorer.IsAllowed);
         Assert.Contains("notepad", explorer.Reason, StringComparison.OrdinalIgnoreCase);
@@ -267,6 +294,17 @@ public sealed class InteractionGuardRailTests : IDisposable
     public InteractionGuardRailTests() => _paths = _env.CreatePathGuard();
 
     public void Dispose() => _env.Dispose();
+
+    [Theory]
+    [InlineData("Microsoft Visual Basic for Applications - Book1 - [Module1 (Code)]", true)]
+    [InlineData("microsoft visual basic for applications - Normal", true)]
+    [InlineData("Book1 - Excel", false)]
+    [InlineData("Visual Basic notes.docx - Word", false)]
+    [InlineData(null, false)]
+    public void Office_macro_editor_windows_always_ask(string? title, bool alwaysAsks)
+    {
+        Assert.Equal(alwaysAsks, InteractionSafety.IsCodeEditorWindow(title));
+    }
 
     [Theory]
     [InlineData("Untitled - Notepad")]
