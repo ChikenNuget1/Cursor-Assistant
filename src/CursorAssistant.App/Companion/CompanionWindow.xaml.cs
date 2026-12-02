@@ -40,6 +40,9 @@ public partial class CompanionWindow : Window
 
     public event EventHandler? MenuRequested;
 
+    /// <summary>Raised on every move while the user drags the companion.</summary>
+    public event EventHandler? Dragging;
+
     public event EventHandler? DragCompleted;
 
     public ICompanionAppearance Appearance { get; }
@@ -79,6 +82,7 @@ public partial class CompanionWindow : Window
 
         _dragging = true;
         MoveTo(new ScreenPoint(_pressBounds.X + dx, _pressBounds.Y + dy));
+        Dragging?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnRelease(object sender, MouseButtonEventArgs e)

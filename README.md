@@ -66,8 +66,12 @@ cannot change.
   and remembers where you left it. Eight animated states (idle, listening, thinking, speaking,
   browsing, acting, waiting for approval, error) plus badges for microphone, screen observation,
   emergency stop, and elevated modes.
-- **Assistant cursor**: its own violet pointer with an "AI" tag that glides to whatever it is
-  working on. Your mouse pointer is never moved.
+- **Assistant cursor**: its own violet pointer with an "AI" tag. It always rests beside the orb and
+  feels alive: it breathes, wanders and twirls now and then, hops over the orb, glances towards your
+  pointer (only with screen awareness on), dozes when you step away, pulses while listening, circles
+  while thinking, and glides to whatever it is working on, staying there until the task is done.
+  It keeps still during fullscreen apps and goes grey on an emergency stop. Your mouse pointer is
+  never moved. Turn it off, or just its idle play, under **Assistant cursor** in the orb's menu.
 - **Window awareness** through an out-of-context WinEvent hook (no injection into other processes).
   The companion dims when a fullscreen app is in front on its monitor.
 - **Operating modes** (Companion, Co-pilot, Operator) that only you can change, from the companion's

@@ -215,7 +215,17 @@ Companion mode. The app starts in Companion mode every time.
   has room on its monitor.
 * **Assistant cursor.** A separate click-through overlay with its own arrow and "AI" tag. It
   animates to targets and pulses on interaction. It never moves the user's pointer. See section 7.1
-  for what this can and cannot achieve.
+  for what this can and cannot achieve. Between tasks it lives beside the orb (`LivingCursor`):
+  `CursorChoreography` turns the companion's state into a mood (idle, listening, thinking,
+  speaking, searching, working, waiting, stopped) and plans idle moves (wander, twirl, hop over the
+  orb, glance towards the user's pointer, stretch, wiggle) that stay inside the companion's work
+  area and end back home. Its home is beside the orb on the side facing the middle of the screen;
+  the speech bubble opens on that side too, so while a bubble is up it perches on top of the orb
+  instead. After a task points it somewhere it holds there while the task goes on
+  or an approval is open, then returns. It keeps still while a fullscreen app is in front on its
+  monitor, dozes after two minutes without input, reads the user's pointer position only while
+  screen awareness is on, and turns grey and motionless during an emergency stop. Its endless
+  animations run at 30 fps and stop while it is hidden.
 * **Multi-monitor.** Per-monitor DPI v2 manifest; physical-pixel placement via `SetWindowPos`;
   position persisted per monitor device; re-clamped when displays change.
 * **Fullscreen awareness.** When a fullscreen window is in front on the companion's monitor, the

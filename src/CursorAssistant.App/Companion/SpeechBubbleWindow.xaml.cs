@@ -25,6 +25,9 @@ public partial class SpeechBubbleWindow : Window
 
     public void Initialize() => _hwnd = OverlayWindow.Prepare(this, clickThrough: true);
 
+    /// <summary>Where the bubble is on screen, or null while it is hidden.</summary>
+    public ScreenRect? ShownBounds => IsVisible ? OverlayWindow.GetBounds(_hwnd) : null;
+
     public void ShowMessage(string text, string? title, ScreenRect anchor, MonitorDescriptor monitor, TimeSpan duration)
     {
         _generation++;

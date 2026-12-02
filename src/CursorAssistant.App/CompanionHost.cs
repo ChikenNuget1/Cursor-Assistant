@@ -53,6 +53,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
     private CompanionWindow _companion = null!;
     private SpeechBubbleWindow _bubble = null!;
     private AssistantCursorWindow _cursor = null!;
+    private LivingCursor _living = null!;
     private ForegroundWindowTracker _foreground = null!;
     private GlobalHotkeys? _hotkeys;
     private TrayIcon? _tray;
@@ -65,7 +66,6 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
 
     private CompanionState _activity = CompanionState.Idle;
     private CompanionState _agentActivity = CompanionState.Idle;
-    private DispatcherTimer? _pointerHide;
     private bool _listening;
     private bool _transcribing;
     private bool _speaking;
@@ -131,6 +131,12 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         _bubble.Initialize();
         _cursor = new AssistantCursorWindow();
         _cursor.Initialize();
+        _living = new LivingCursor(
+            _cursor,
+            CurrentCursorStage,
+            () => _preferences.ScreenAwarenessEnabled ? OverlayWindow.CursorPosition() : null,
+            InputInjector.IdleFor);
+        _living.Configure(_preferences.ShowAssistantCursor, _preferences.PlayfulCursor);
         _foreground = new ForegroundWindowTracker();
 
         BuildGateway(secrets);
@@ -160,6 +166,9 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         _stop.Resumed += (_, _) => _dispatcher.InvokeAsync(OnResumed);
         _companion.Clicked += (_, _) => OnCompanionClicked();
         _companion.MenuRequested += (_, _) => ShowCompanionMenu();
+        _companion.Dragging += (_, _) => _living.Refresh();
+        // After the bubble has been placed (Show raises this before it moves into position).
+        _bubble.IsVisibleChanged += (_, _) => _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(_living.Refresh));
         _companion.DragCompleted += (_, _) => OnCompanionMoved();
         _foreground.ForegroundChanged += (_, info) => OnForegroundChanged(info);
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
@@ -175,6 +184,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         }
 
         RefreshVisuals();
+        _living.Refresh();
         Greet();
         _ = _assistant.StartAsync();
 
@@ -258,49 +268,25 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
     // ---- IAssistantPointer ----------------------------------------------------------------------
 
     /// <summary>Glides the assistant's own pointer to where it is about to act (never the user's).</summary>
+    /// <remarks>
+    /// The cursor stays at the target while the task goes on (and while an approval is open), then
+    /// glides back to its spot beside the orb.
+    /// </remarks>
     public Task PointAtAsync(ScreenPoint point, CancellationToken cancellationToken) =>
-        _dispatcher.InvokeAsync(async () =>
-        {
-            if (!_preferences.ShowAssistantCursor)
-            {
-                return;
-            }
+        _dispatcher.InvokeAsync(() => _living.PointAtAsync(point, cancellationToken)).Task.Unwrap();
 
-            if (!_cursor.IsVisible || _cursor.Opacity < 1)
-            {
-                _cursor.ShowAt(_companion.Bounds.Center);
-            }
+    public Task PulseAsync() => _dispatcher.InvokeAsync(_living.Pulse).Task;
 
-            KeepPointerFor(TimeSpan.FromSeconds(75));
-            try
-            {
-                await _cursor.GlideToAsync(point, TimeSpan.FromMilliseconds(600), cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-            }
-        }).Task.Unwrap();
-
-    public Task PulseAsync() =>
-        _dispatcher.InvokeAsync(() =>
-        {
-            if (_cursor.IsVisible)
-            {
-                _cursor.PulseClick();
-                KeepPointerFor(TimeSpan.FromSeconds(3));
-            }
-        }).Task;
-
-    private void KeepPointerFor(TimeSpan duration)
+    /// <summary>Where the assistant cursor lives, or null while the companion is hidden.</summary>
+    private CursorStage? CurrentCursorStage()
     {
-        _pointerHide?.Stop();
-        _pointerHide = new DispatcherTimer { Interval = duration };
-        _pointerHide.Tick += (_, _) =>
+        if (!_companion.IsVisible)
         {
-            _pointerHide?.Stop();
-            _cursor.HideCursor();
-        };
-        _pointerHide.Start();
+            return null;
+        }
+
+        MonitorDescriptor monitor = DisplayService.ForWindow(_companion.Handle);
+        return new CursorStage(_companion.Bounds, monitor.WorkArea, monitor.Scale, _bubble.ShownBounds);
     }
 
     // ---- User controls (trusted UI only) --------------------------------------------------------
@@ -350,6 +336,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
             _bubble.Dismiss();
         }
 
+        _living.Refresh();
         _tray?.Refresh();
     }
 
@@ -384,7 +371,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         _hotkeys?.Dispose();
         _foreground?.Dispose();
         _tray?.Dispose();
-        _cursor?.Close();
+        _living?.Dispose();
         _bubble?.Close();
         _companion?.Close();
     }
@@ -510,7 +497,6 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
     private void OnEmergencyStop(string reason)
     {
         _showcase?.Cancel();
-        _cursor.HideCursor();
         _askWindow?.Close();
         _assistant?.OnEmergencyStop();
         _researchPanel.Close();
@@ -542,12 +528,16 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         }
 
         MonitorDescriptor companionMonitor = DisplayService.ForWindow(_companion.Handle);
-        bool dim = _preferences.DimDuringFullscreen
-            && info.Snapshot.IsFullscreen
+        bool fullscreenHere = info.Snapshot.IsFullscreen
             && string.Equals(info.Snapshot.MonitorDevice, companionMonitor.DeviceName, StringComparison.OrdinalIgnoreCase);
+        bool dim = _preferences.DimDuringFullscreen && fullscreenHere;
         _companion.Opacity = dim ? 0.35 : 1.0;
 
+        // Games and videos: the cursor keeps still beside the orb rather than wandering about.
+        _living.SetQuiet(fullscreenHere, dim);
+
         OverlayWindow.BringToTop(_companion.Handle);
+        _living.KeepOnTop();
         _bubble.KeepOnTop();
     }
 
@@ -570,6 +560,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         _preferences.CompanionOffsetX = clamped.X - monitor.WorkArea.X;
         _preferences.CompanionOffsetY = clamped.Y - monitor.WorkArea.Y;
         _preferencesStore.Save(_preferences);
+        _living.Refresh();
     }
 
     // ---- Presentation -------------------------------------------------------------------------
@@ -631,6 +622,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         _orb.SetState(shown);
         _orb.SetMode(_modes.Current);
         _orb.SetIndicators(microphoneActive: _listening, stopped: _stop.IsEngaged);
+        _living.SetMood(CursorChoreography.MoodFor(shown, _stop.IsEngaged));
     }
 
     // ---- Companion menu -----------------------------------------------------------------------
@@ -687,13 +679,25 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         awareness.IsChecked = _preferences.ScreenAwarenessEnabled;
         menu.Items.Add(awareness);
 
-        MenuItem pointer = Item("Show assistant cursor", () =>
+        var cursor = new MenuItem { Header = "Assistant cursor" };
+        MenuItem pointer = Item("Show my cursor", () =>
         {
             _preferences.ShowAssistantCursor = !_preferences.ShowAssistantCursor;
             _preferencesStore.Save(_preferences);
+            _living.Configure(_preferences.ShowAssistantCursor, _preferences.PlayfulCursor);
         });
         pointer.IsChecked = _preferences.ShowAssistantCursor;
-        menu.Items.Add(pointer);
+        cursor.Items.Add(pointer);
+        MenuItem playful = Item("Wander and play when idle", () =>
+        {
+            _preferences.PlayfulCursor = !_preferences.PlayfulCursor;
+            _preferencesStore.Save(_preferences);
+            _living.Configure(_preferences.ShowAssistantCursor, _preferences.PlayfulCursor);
+        });
+        playful.IsChecked = _preferences.PlayfulCursor;
+        playful.IsEnabled = _preferences.ShowAssistantCursor;
+        cursor.Items.Add(playful);
+        menu.Items.Add(cursor);
         menu.Items.Add(new Separator());
 
         var tests = new MenuItem { Header = "Test the permission controller" };
@@ -847,7 +851,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         }
         finally
         {
-            _cursor.HideCursor();
+            _living.ReturnHome();
             if (!_stop.IsEngaged)
             {
                 SetActivity(CompanionState.Idle);
@@ -858,9 +862,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
     private async Task CursorTourAsync(CancellationToken token)
     {
         SetActivity(CompanionState.Acting);
-        ScreenRect home = _companion.Bounds;
-        _cursor.ShowAt(home.Center);
-        Say("This is my own pointer. It moves on its own; your mouse stays yours.", "Assistant cursor", TimeSpan.FromSeconds(3));
+        Say("This is my own pointer. It lives beside me and moves on its own; your mouse stays yours.", "Assistant cursor", TimeSpan.FromSeconds(3));
         await Task.Delay(TimeSpan.FromSeconds(1.5), token);
 
         if (_preferences.ScreenAwarenessEnabled && _foreground.Snapshot() is { } window)
@@ -868,23 +870,22 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
             _orb.FlashScreenIndicator();
             MonitorDescriptor monitor = DisplayService.ForPoint(window.Bounds.Center);
             var titleBar = new ScreenPoint(window.Bounds.X + (window.Bounds.Width / 2), window.Bounds.Y + (int)(18 * monitor.Scale));
-            await _cursor.GlideToAsync(titleBar, TimeSpan.FromMilliseconds(900), token);
-            _cursor.PulseClick();
+            await _living.PointAtAsync(titleBar, token, TimeSpan.FromMilliseconds(900));
+            _living.Pulse();
             Say($"You're working in {window.Describe()}.", "Window awareness", TimeSpan.FromSeconds(3));
             await Task.Delay(TimeSpan.FromSeconds(2.2), token);
         }
 
         foreach (MonitorDescriptor monitor in DisplayService.GetMonitors())
         {
-            await _cursor.GlideToAsync(monitor.WorkArea.Center, TimeSpan.FromMilliseconds(1000), token);
-            _cursor.PulseClick();
+            await _living.PointAtAsync(monitor.WorkArea.Center, token, TimeSpan.FromMilliseconds(1000));
+            _living.Pulse();
             Say($"This is {DisplayService.FriendlyName(monitor)} at {monitor.Scale * 100:0}% scale.", "Monitors", TimeSpan.FromSeconds(2.5));
             await Task.Delay(TimeSpan.FromSeconds(1.4), token);
         }
 
-        await _cursor.GlideToAsync(_companion.Bounds.Center, TimeSpan.FromMilliseconds(800), token);
-        _cursor.HideCursor();
-        Say("Tour complete.", "Assistant cursor", TimeSpan.FromSeconds(2.5));
+        _living.ReturnHome();
+        Say("Tour complete. Between tasks my pointer rests beside me and plays now and then.", "Assistant cursor", TimeSpan.FromSeconds(3));
         await Task.Delay(TimeSpan.FromSeconds(1.5), token);
     }
 

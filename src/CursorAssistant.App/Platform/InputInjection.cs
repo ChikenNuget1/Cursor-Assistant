@@ -394,7 +394,8 @@ internal static unsafe partial class InputInjector
         SendInput((uint)n, inputs, sizeof(Input));
     }
 
-    private static TimeSpan IdleFor()
+    /// <summary>How long since the last keyboard or mouse input, from anyone.</summary>
+    internal static TimeSpan IdleFor()
     {
         var info = new LastInputInfo { Size = (uint)sizeof(LastInputInfo) };
         if (!GetLastInputInfo(ref info))
