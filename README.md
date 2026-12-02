@@ -37,13 +37,14 @@ cannot change.
 - **Operating apps** (Co-pilot mode and up): the assistant can press buttons, tick boxes, fill in
   fields, press keys, scroll, and focus, minimize, maximize, or move windows between monitors. It
   works through Windows accessibility, so your mouse and keyboard stay yours; its own cursor shows
-  where it is acting. It can operate any app except blocked ones (terminals, the Start menu, system
+  where it is acting. It acts in the window it read, even in the background, so you can keep using
+  another window (or switch away mid-action) without misdirecting it. It can operate any app except blocked ones (terminals, the Start menu, system
   and security tools, password managers), fullscreen games, and windows showing its own files. In
   Co-pilot mode it asks before every action, and the approval dialog names the real button in the
   real app. In **Operator mode it just acts**, except that anything labelled Delete, Send, Pay, and the
   like still asks, and so does everything in apps that can run commands (File Explorer, code editors,
   Office's macro editor). If accessibility can't do it, it borrows your mouse or keyboard only after
-  you've been idle, and stops the moment you touch them. The emergency stop halts it at any time.
+  you've been idle, stops the moment you touch them, and puts your window back in front. The emergency stop halts it at any time.
 - **Opening apps** (Co-pilot mode and up): ask it to open anything in your Start menu by name, such as
   Google Chrome, Discord, or a Steam game. It asks first in Co-pilot mode; in Operator mode it just
   opens it. It never opens terminals, command-line

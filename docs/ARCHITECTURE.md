@@ -248,11 +248,11 @@ observation tools that run in the broker:
 | Tool | What it returns | Notes |
 |---|---|---|
 | `screen.active_window` | Title, application, monitor | Cheapest |
-| `screen.read_window` | Control names and values, and the visible text of the focused document, via UI Automation | Preferred for text; nothing visual leaves the PC |
+| `screen.read_window` | Control names and values, and the visible text of the focused document, via UI Automation; the active window, or another one by its `window.list` number | Preferred for text; nothing visual leaves the PC |
 | `screen.capture` | A JPEG of the active window or its monitor, at most 1568 px / 1.15 MP | Offered only to models that can see images |
 
-All three target the window the user is working in (never the assistant's own), refuse private
-applications, light the SCREEN badge, and stop when screen awareness is paused. Captures hide the
+All three target the window the user is working in (never the assistant's own; `screen.read_window`
+can also read a listed window in the background), refuse private applications, light the SCREEN badge, and stop when screen awareness is paused. Captures hide the
 assistant's own windows, are kept in memory only, and are refused when blank (protected content or
 exclusive fullscreen) so the model asks instead of guessing.
 
@@ -275,16 +275,21 @@ installers, system tools, or shortcuts to documents, scripts, or links) before a
 ([ADR 0008](adr/0008-launching-installed-applications.md)).
 
 The flow adds one step to section 4.1: before asking the user, the gateway asks the executor for a
-**preview**. The executor resolves the live window and element (same window as the reading, at most
-three minutes old, control not renamed), checks the blocked list, the protected-window rules
-(windows showing the assistant's own files, fullscreen games), and the typed-text rules,
-points the assistant cursor at the target, and returns a summary and risk for the dialog. Just before
-acting it checks again that the window is still in front and the control unchanged.
+**preview**. The executor resolves the window it read last and the element (reading at most three
+minutes old, control not renamed), checks that window is still open in the same process, the
+blocked list, the protected-window rules (windows showing the assistant's own files, fullscreen
+games), and the typed-text rules, points the assistant cursor at the target when it is visible, and
+returns a summary and risk for the dialog. Just before acting it checks the window and control again.
 
-Actions use UI Automation patterns, so the user's pointer and focus are untouched. When a control has
-no pattern, the executor may borrow the real pointer or keyboard (`SendInput`), but only after the
-user has been idle for 0.9 s, only on the window actually under the click point, with the pointer put
-back, and typing stops the moment the user touches a key or the mouse.
+The `ui.*` tools act on the window the assistant read, never on whatever has focus, so the user can
+switch windows while it works ([ADR 0010](adr/0010-actions-follow-the-planned-window.md)). Actions
+use UI Automation patterns, so the user's pointer and focus are untouched; if the app brings itself
+to the front anyway and the user hasn't pressed a key or clicked since, the broker gives the user's
+window back. When a control has no pattern, the executor may borrow the real pointer or keyboard
+(`SendInput`), but only after the user has been idle for 0.9 s, only while the target is really in
+front (checked before every send and every typed character), only on the window actually under the
+click point, with the pointer put back and the user's window given back afterwards; typing stops the
+moment the user touches a key or the mouse.
 
 ### 6.3 Voice
 
