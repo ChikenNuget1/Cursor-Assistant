@@ -37,8 +37,9 @@ cannot change.
 - **Operating apps** (Co-pilot mode and up): the assistant can press buttons, tick boxes, fill in
   fields, press keys, scroll, and focus, minimize, maximize, or move windows between monitors. It
   works through Windows accessibility, so your mouse and keyboard stay yours; its own cursor shows
-  where it is acting. Only apps on the allowlist can be operated (Notepad, Paint, and Calculator by
-  default), and the approval dialog names the real button in the real app. Anything labelled Delete,
+  where it is acting. It can operate any app except blocked ones (terminals, the Start menu, system
+  and security tools, password managers), fullscreen games, and windows showing its own files. It
+  asks before every action, and the approval dialog names the real button in the real app. Anything labelled Delete,
   Send, Pay, and the like always asks, even in Operator mode. If accessibility can't do it, it borrows
   your mouse or keyboard only after you've been idle, and stops the moment you touch them.
 

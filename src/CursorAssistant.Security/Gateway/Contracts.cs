@@ -35,6 +35,9 @@ public sealed record ActionPreview(string Summary, RiskLevel Risk)
 
     public DenialKind RefusalKind { get; init; } = DenialKind.InvalidArguments;
 
+    /// <summary>Ask the user even where the mode and policy would otherwise skip the approval.</summary>
+    public bool AlwaysAsk { get; init; }
+
     public static ActionPreview Refuse(string reason, DenialKind kind = DenialKind.InvalidArguments) =>
         new(string.Empty, RiskLevel.ReadOnly) { Refusal = reason, RefusalKind = kind };
 }

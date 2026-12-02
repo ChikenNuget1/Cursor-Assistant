@@ -197,6 +197,26 @@ public static class UiActions
         }
     }
 
+    /// <summary>The name of the element with keyboard focus, if it belongs to this process (for example the selected file).</summary>
+    public static string? FocusedItemName(uint processId)
+    {
+        try
+        {
+            AutomationElement? focused = AutomationElement.FocusedElement;
+            if (focused is null || (uint)focused.Current.ProcessId != processId)
+            {
+                return null;
+            }
+
+            string name = focused.Current.Name ?? string.Empty;
+            return name.Length > 0 ? name : null;
+        }
+        catch (Exception ex) when (WindowTextReader.IsUiaFailure(ex))
+        {
+            return null;
+        }
+    }
+
     private static bool HasFocusWithin(AutomationElement target)
     {
         AutomationElement? focused = AutomationElement.FocusedElement;

@@ -157,7 +157,7 @@ public sealed class ActionGateway : IActionGateway
 
             risk = preview.Risk > risk ? preview.Risk : risk;
             summary = preview.Summary;
-            needsConfirmation |= _controller.RequiresConfirmation(risk, _modes.Current);
+            needsConfirmation |= preview.AlwaysAsk || _controller.RequiresConfirmation(risk, _modes.Current);
         }
 
         if (needsConfirmation)

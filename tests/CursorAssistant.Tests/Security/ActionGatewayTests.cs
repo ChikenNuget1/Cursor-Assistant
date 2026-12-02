@@ -230,6 +230,17 @@ public sealed class ActionGatewayTests : IDisposable
     }
 
     [Fact]
+    public async Task A_preview_can_insist_on_asking_even_when_operator_auto_approval_is_on()
+    {
+        _modes.SetByUser(OperatingMode.Operator);
+        var click = new PreviewingExecutor("ui.click") { Preview = new ActionPreview("Click \"Bold\" in WINWORD", RiskLevel.Sensitive) { AlwaysAsk = true } };
+        ActionGateway gateway = CreateGateway(click, doc => doc.AutoApproveSensitiveInOperatorMode = true);
+
+        Assert.Equal(ActionStatus.Succeeded, (await gateway.RequestAsync(Request("ui.click", ("element", "#4")))).Status);
+        Assert.Single(_confirmation.Requests);
+    }
+
+    [Fact]
     public async Task Requests_run_one_at_a_time_so_nothing_acts_while_approval_is_pending()
     {
         _modes.SetByUser(OperatingMode.CoPilot);

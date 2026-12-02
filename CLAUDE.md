@@ -49,8 +49,8 @@ where needed.
   prove capture exclusion works.
 - Observation tools must go through `ScreenObservation` (target resolution, private-app refusal,
   SCREEN badge, own-window exclusion). Never write captures or window text to disk or logs.
-- Interaction executors derive from `WindowActionExecutor` (preview, allowlist check, element
-  re-validation). Never send input without `InputInjector.WaitForIdleAsync`, never type before
+- Interaction executors derive from `WindowActionExecutor` (preview, blocked-list check,
+  protected-window and fullscreen checks, always-ask for unlisted apps, element re-validation). Never send input without `InputInjector.WaitForIdleAsync`, never type before
   `UiActions.TryFocus` confirms focus, and never make the Allow button in `ConfirmationWindow`
   invokable through UI Automation.
 - `InteractionEndToEndTests` drive real Calculator and run only with `CURSOR_ASSISTANT_E2E=1`

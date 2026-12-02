@@ -63,12 +63,28 @@ internal abstract class WindowActionExecutor : IToolExecutor, IActionPreviewer
             return ActionPreview.Refuse(target.Refusal!, DenialKind.BlockedApplication);
         }
 
+        WindowSnapshot window = target.Window.Snapshot;
         if (RequiresInteractiveApplication)
         {
-            ApplicationCheck check = Services.Controller.Applications.CheckInteraction(target.Window.Snapshot.ProcessName);
+            ApplicationCheck check = Services.Controller.Applications.CheckInteraction(window.ProcessName);
             if (!check.IsAllowed)
             {
                 return ActionPreview.Refuse(check.Reason, DenialKind.BlockedApplication);
+            }
+
+            // Games run fullscreen without a title bar; the assistant never sends them input. (A
+            // maximized window with an auto-hidden taskbar also covers the screen but keeps its title bar.)
+            if (window.IsFullscreen && !WindowInspector.HasTitleBar(target.Window.Handle))
+            {
+                return ActionPreview.Refuse(
+                    $"{window.ProcessName} is fullscreen, probably a game or a video. I don't operate fullscreen apps.",
+                    DenialKind.BlockedApplication);
+            }
+
+            TextCheck place = InteractionSafety.CheckWindowTitle(window.Title, Services.Controller.Paths);
+            if (!place.IsAllowed)
+            {
+                return ActionPreview.Refuse(place.Reason, place.Denial);
             }
         }
 
@@ -90,6 +106,18 @@ internal abstract class WindowActionExecutor : IToolExecutor, IActionPreviewer
 
         var prepared = new Prepared(target.Window, element, DateTime.UtcNow);
         ActionPreview preview = await DescribeAsync(action, prepared, cancellationToken);
+        if (preview.Refusal is null && preview.Risk == RiskLevel.Destructive)
+        {
+            preview = await NameSelectionAsync(preview, prepared, cancellationToken);
+        }
+
+        if (preview.Refusal is null && RequiresInteractiveApplication
+            && !Services.Controller.Applications.IsExplicitlyInteractive(window.ProcessName))
+        {
+            // Operator mode may skip approvals only for applications the policy names.
+            preview = preview with { AlwaysAsk = true };
+        }
+
         if (preview.Refusal is null)
         {
             // Previews the user declined are never executed; drop them once they are old.
@@ -167,7 +195,33 @@ internal abstract class WindowActionExecutor : IToolExecutor, IActionPreviewer
         return active ? null : "Windows wouldn't let me bring that window to the front. Click it once, then ask again.";
     }
 
-    protected static string Describe(Prepared prepared) => prepared.Window.Snapshot.ProcessName;
+    protected static string Describe(Prepared prepared)
+    {
+        string title = prepared.Window.Snapshot.Title;
+        title = title.Length <= 60 ? title : title[..60] + "...";
+        return title.Length == 0 ? prepared.Window.Snapshot.ProcessName : $"{prepared.Window.Snapshot.ProcessName} (\"{title}\")";
+    }
+
+    /// <summary>
+    /// A destructive action usually acts on whatever is selected (a file in Explorer, say). Name it in
+    /// the dialog, and refuse if it is one of the assistant's own files or a protected folder.
+    /// </summary>
+    private async Task<ActionPreview> NameSelectionAsync(ActionPreview preview, Prepared prepared, CancellationToken cancellationToken)
+    {
+        string? selected = await Task.Run(() => UiActions.FocusedItemName(prepared.Window.ProcessId), cancellationToken);
+        if (string.IsNullOrWhiteSpace(selected) || selected == prepared.Element?.Name)
+        {
+            return preview;
+        }
+
+        if (InteractionSafety.IsProtectedName(selected, Services.Controller.Paths))
+        {
+            return ActionPreview.Refuse($"The selected item, '{selected}', is one of the assistant's own files or a protected folder.", DenialKind.SelfProtection);
+        }
+
+        string shown = selected.Length <= 80 ? selected : selected[..80] + "...";
+        return preview with { Summary = $"{preview.Summary} (selected: '{shown}')" };
+    }
 
     internal sealed record Prepared(WindowInfo Window, UiElementRef? Element, DateTime At);
 }
@@ -331,7 +385,7 @@ internal sealed class PressKeysExecutor(InteractionServices services) : WindowAc
     protected override bool RequiresElement => false;
 
     protected override Task<ActionPreview> DescribeAsync(ValidatedAction action, Prepared prepared, CancellationToken cancellationToken) =>
-        Task.FromResult(new ActionPreview($"Press {action.Argument("keys")} in {Describe(prepared)} (\"{Truncate(prepared.Window.Snapshot.Title)}\")", RiskLevel.Sensitive));
+        Task.FromResult(new ActionPreview($"Press {action.Argument("keys")} in {Describe(prepared)}", InteractionSafety.KeyRisk(action.Argument("keys"))));
 
     protected override async Task<ActionResult> ActAsync(ValidatedAction action, Prepared prepared, CancellationToken cancellationToken)
     {
@@ -350,8 +404,6 @@ internal sealed class PressKeysExecutor(InteractionServices services) : WindowAc
         await Task.Run(() => InputInjector.Press(gesture), cancellationToken);
         return ActionResult.Success(action.RequestId, $"Pressed {keys} in {Describe(prepared)}.");
     }
-
-    private static string Truncate(string text) => text.Length <= 60 ? text : text[..60] + "...";
 }
 
 internal sealed class ScrollExecutor(InteractionServices services) : WindowActionExecutor(services)

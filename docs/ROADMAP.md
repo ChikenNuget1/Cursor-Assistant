@@ -88,9 +88,11 @@ Not yet verified: a live conversation that uses the screen tools.
       or Pay (or replacing a document's text) raise the action to destructive
 - [x] Pointer and keyboard borrowing through `SendInput` only after the user is idle, only on the
       visible target, pointer restored, typing aborted the instant the user acts
-- [x] Default-deny `interactiveApplications` allowlist (Notepad, Paint, Calculator); blocked and
-      private apps never operable; broker windows never targetable; typed paths into protected
-      folders refused; pausing screen awareness pauses operating apps too
+- [x] Any app that is not blocked or private can be operated, always with approval (an optional
+      `interactiveApplications` list restricts it and enables Operator auto-approval); windows
+      showing the assistant's own files and fullscreen games are never operated; broker windows never
+      targetable; typed paths into protected folders refused; pausing screen awareness pauses
+      operating apps too
 - [x] Window management: `window.list`, `window.focus`, `window.arrange` (minimize, maximize,
       restore, move to monitor)
 - [x] Assistant cursor glides to each target and pulses as it acts

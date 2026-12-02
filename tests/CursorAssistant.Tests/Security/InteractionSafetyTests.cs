@@ -199,7 +199,7 @@ public sealed class InteractionPermissionTests : IDisposable
     }
 }
 
-public sealed class InteractionAllowlistTests
+public sealed class InteractionTargetTests
 {
     private static ApplicationGuard CreateGuard(params string[] interactive)
     {
@@ -213,13 +213,27 @@ public sealed class InteractionAllowlistTests
             new HashSet<string>(interactive, StringComparer.OrdinalIgnoreCase));
     }
 
+    [Theory]
+    [InlineData("notepad")]
+    [InlineData("WINWORD")]
+    [InlineData("explorer")]
+    [InlineData("Code.exe")]
+    [InlineData("chrome")]
+    public void By_default_any_app_that_is_not_blocked_or_private_can_be_operated(string name)
+    {
+        ApplicationGuard guard = CreateGuard();
+
+        Assert.True(guard.CheckInteraction(name).IsAllowed);
+        Assert.False(guard.IsExplicitlyInteractive(name));
+    }
+
     [Fact]
-    public void Only_allowlisted_apps_can_be_operated()
+    public void Listing_apps_in_the_policy_restricts_operation_to_those()
     {
         ApplicationGuard guard = CreateGuard("notepad", "mspaint");
 
-        Assert.True(guard.CheckInteraction("Notepad").IsAllowed);
         Assert.True(guard.CheckInteraction("notepad.exe").IsAllowed);
+        Assert.True(guard.IsExplicitlyInteractive("Notepad"));
         ApplicationCheck explorer = guard.CheckInteraction("explorer");
         Assert.False(explorer.IsAllowed);
         Assert.Contains("notepad", explorer.Reason, StringComparison.OrdinalIgnoreCase);
@@ -228,22 +242,94 @@ public sealed class InteractionAllowlistTests
     [Theory]
     [InlineData("cmd")]
     [InlineData("powershell")]
+    [InlineData("WindowsTerminal")]
+    [InlineData("SearchHost")]
+    [InlineData("StartMenuExperienceHost")]
+    [InlineData("SecHealthUI")]
+    [InlineData("Taskmgr")]
+    [InlineData("SystemSettings")]
+    [InlineData("mstsc")]
     [InlineData("CursorAssistant")]
     [InlineData("consent")]
     [InlineData("keepass")]
     public void Blocked_and_private_apps_can_never_be_operated_even_if_listed(string name)
     {
+        Assert.False(CreateGuard().CheckInteraction(name).IsAllowed);
         Assert.False(CreateGuard(name).CheckInteraction(name).IsAllowed);
+    }
+}
+
+public sealed class InteractionGuardRailTests : IDisposable
+{
+    private readonly TestEnvironment _env = new();
+    private readonly PathGuard _paths;
+
+    public InteractionGuardRailTests() => _paths = _env.CreatePathGuard();
+
+    public void Dispose() => _env.Dispose();
+
+    [Theory]
+    [InlineData("Untitled - Notepad")]
+    [InlineData("Shopping list.txt - Notepad")]
+    [InlineData("Startup ideas - Notepad")]
+    [InlineData("Downloads - File Explorer")]
+    [InlineData("Inbox - Outlook")]
+    [InlineData("")]
+    public void Ordinary_windows_can_be_operated(string title)
+    {
+        TextCheck check = InteractionSafety.CheckWindowTitle(title, _paths);
+
+        Assert.True(check.IsAllowed, check.Reason);
+    }
+
+    [Theory]
+    [InlineData("Cursor-Assistant - File Explorer")]
+    [InlineData("CursorAssistant")]
+    [InlineData("CompanionHost.cs - Cursor-Assistant - Visual Studio Code")]
+    [InlineData("assistant-settings.json - Notepad")]
+    [InlineData("*preferences.json - Notepad")]
+    [InlineData("policy.json — Notepad++")]
+    [InlineData("deepseek-api-key.dpapi - Notepad")]
+    [InlineData("appdata - File Explorer")]
+    [InlineData("secrets - File Explorer")]
+    public void Windows_showing_the_assistants_own_files_cannot_be_operated(string title)
+    {
+        TextCheck check = InteractionSafety.CheckWindowTitle(title, _paths);
+
+        Assert.False(check.IsAllowed, title);
+        Assert.Equal(DenialKind.SelfProtection, check.Denial);
     }
 
     [Fact]
-    public void The_default_interactive_list_holds_no_shell_file_manager_or_browser()
+    public void A_title_holding_a_full_protected_path_cannot_be_operated()
     {
-        foreach (string app in DefaultPolicy.InteractiveApplications)
-        {
-            Assert.DoesNotContain(app, DefaultPolicy.BlockedApplications);
-            Assert.NotEqual("explorer", app, StringComparer.OrdinalIgnoreCase);
-            Assert.DoesNotContain(app, new[] { "chrome", "msedge", "firefox", "brave" });
-        }
+        Assert.False(InteractionSafety.CheckWindowTitle(_env.Locations.PolicyFile + " - Notepad++", _paths).IsAllowed);
+        Assert.False(InteractionSafety.CheckWindowTitle(_env.Combine(@"write\secrets"), _paths).IsAllowed);
+    }
+
+    [Theory]
+    [InlineData("CursorAssistant", true)]
+    [InlineData("CursorAssistant.dll", true)]
+    [InlineData("Cursor-Assistant", true)]
+    [InlineData("audit.jsonl", true)]
+    [InlineData("settings-seal-key.dpapi", true)]
+    [InlineData("appdata", true)]
+    [InlineData("Holiday photos", false)]
+    [InlineData("report.docx", false)]
+    [InlineData("", false)]
+    public void Protected_items_are_recognised_by_name(string name, bool isProtected)
+    {
+        Assert.Equal(isProtected, InteractionSafety.IsProtectedName(name, _paths));
+    }
+
+    [Theory]
+    [InlineData("Delete", RiskLevel.Destructive)]
+    [InlineData("delete", RiskLevel.Destructive)]
+    [InlineData("Backspace", RiskLevel.Sensitive)]
+    [InlineData("Enter", RiskLevel.Sensitive)]
+    [InlineData("Ctrl+S", RiskLevel.Sensitive)]
+    public void The_delete_key_always_asks(string keys, RiskLevel risk)
+    {
+        Assert.Equal(risk, InteractionSafety.KeyRisk(keys));
     }
 }

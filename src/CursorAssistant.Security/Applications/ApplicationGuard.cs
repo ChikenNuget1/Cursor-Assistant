@@ -26,9 +26,9 @@ public sealed class ApplicationGuard
     }
 
     /// <summary>
-    /// Whether the assistant may click, type into, or press keys in windows of this process. Default
-    /// deny: only allowlisted applications, and never blocked or private ones, whatever the allowlist
-    /// says. Games are therefore read-only unless an administrator adds them.
+    /// Whether the assistant may click, type into, or press keys in windows of this process: any
+    /// application that is not blocked or private, or, if the policy lists interactive applications,
+    /// only those. Blocked and private applications are refused whatever the list says.
     /// </summary>
     public ApplicationCheck CheckInteraction(string processName)
     {
@@ -43,14 +43,19 @@ public sealed class ApplicationGuard
             return new ApplicationCheck(false, stem, null, $"{processName} is blocked by policy, so I can't operate it.");
         }
 
-        if (!_interactive.Contains(stem))
+        if (_interactive.Count > 0 && !_interactive.Contains(stem))
         {
-            string known = _interactive.Count == 0 ? "none" : string.Join(", ", _interactive.Order());
-            return new ApplicationCheck(false, stem, null, $"I'm not allowed to operate {processName}. Applications I may operate: {known}.");
+            return new ApplicationCheck(false, stem, null, $"I'm not allowed to operate {processName}. Applications I may operate: {string.Join(", ", _interactive.Order())}.");
         }
 
         return new ApplicationCheck(true, stem, null, "Allowed.");
     }
+
+    /// <summary>
+    /// True only for applications the policy lists by name. Only those may have approvals skipped in
+    /// Operator mode; operating any other application always asks.
+    /// </summary>
+    public bool IsExplicitlyInteractive(string processName) => _interactive.Contains(ExecutableStem(processName));
 
     /// <summary>
     /// Whether the assistant must never observe a window of this process: no screenshots, no

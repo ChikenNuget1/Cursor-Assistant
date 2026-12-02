@@ -23,7 +23,7 @@ are never the enforcement.
 
 | Forbidden | Enforcement |
 |---|---|
-| Modify its source, binaries, or updates | Install and source directories are self-protected roots in `PathGuard` (non-removable); installed binaries are admin-writable only; launching shells and script hosts is blocked by default |
+| Modify its source, binaries, or updates | Install and source directories are self-protected roots in `PathGuard` (non-removable); installed binaries are admin-writable only; launching or operating shells and script hosts is blocked by default; windows showing its own files are never operated, and typed text or selected items naming them are refused |
 | Change its system instructions, model, or provider settings | Held by the broker's model gateway; no tool reads or writes them; the settings files are sealed, so an edit made through an app the assistant drives is detected and ignored |
 | Change its policy, tool allowlist, or permission boundaries | `policy.json` lives in an admin-only directory; a user-writable policy file is refused; the policy directory is a self-protected root; `ToolCatalog` is compiled code; `ActionGateway` is sealed after startup |
 | Change its operating mode or approve its own prompts | `ModeController` and the confirmation dialog are only reachable from broker UI; input executors never target broker windows; the Allow button has no UI Automation Invoke pattern, ignores presses in its first 0.7 s, and treats injected presses as a refusal; requests run one at a time, so nothing acts while a dialog is open; no pipe verb exists for either |
@@ -88,10 +88,16 @@ are honoured only for the current turn (with a per-turn cap on model calls).
 From Co-pilot mode the assistant can click, type, press keys, scroll, and arrange windows
 ([ADR 0007](adr/0007-operating-applications.md)). Every application it can drive is a capability, so:
 
-* **Default deny.** Clicking, typing, and keys work only in `interactiveApplications` (policy;
-  Notepad, Paint, and Calculator by default). Blocked and private applications can never be operated,
-  even if listed. Scrolling and window management work in any non-private window. Pausing screen
-  awareness pauses all of it.
+* **Any app except blocked ones, and it asks.** Clicking, typing, and keys work in any application
+  that is not on `blockedApplications` (shells and consoles, the Start menu and search, system and
+  security tools, process managers, remote-control clients) or private. Every such action asks for
+  approval: Operator mode's auto-approval applies only to applications an administrator lists in
+  `interactiveApplications`, and listing any there restricts operation to just those. Scrolling and
+  window management work in any non-private window. Pausing screen awareness pauses all of it.
+* **Its own files stay out of reach.** A window whose title shows the assistant's own folders or
+  files (its source, install, data, or policy folder, its settings, seal, key, or audit files) or a
+  protected location (`.ssh`, browser profiles, the Startup folder, ...) is never operated. Destructive
+  actions name the selected item in the dialog and are refused if that item is one of those.
 * **Only what it just read.** The model names controls by the numbers from its last reading of the
   same window. The broker holds the real references, honours a number for three minutes at most, and
   refuses if the control has been renamed (so a "Save" that became "Delete" is not pressed).
@@ -104,12 +110,14 @@ From Co-pilot mode the assistant can click, type, press keys, scroll, and arrang
   refused, so a file dialog cannot be used to get around the path rules. Password fields are never
   typed into.
 * **Keys from a list.** Navigation and editing keys and a few safe shortcuts only: no Alt, no Windows
-  key, no Alt+F4, no paste.
+  key, no Alt+F4, no paste. The Delete key counts as destructive, because in a file manager it deletes
+  files.
 * **The user's input comes first.** Pointer and keyboard are borrowed only when accessibility cannot
   do the job, only after 0.9 s without user input, only on the window actually under the click point,
   with the pointer restored. Typing stops the instant the user presses a key or clicks. Administrators
   can turn pointer borrowing off (`allowPointerFallback`).
-* **Games stay untouched.** Games are not on the allowlist and are never sent input.
+* **Games stay untouched.** Fullscreen windows without a title bar (games, fullscreen video) are
+  never operated, so games are never sent input.
 
 ## Secrets and trusted settings
 
@@ -134,8 +142,8 @@ location only administrators can write. From an elevated PowerShell:
 
 ```powershell
 New-Item -ItemType Directory -Force "$env:ProgramData\CursorAssistant"
-Copy-Item .\docs\policy.sample.json "$env:ProgramData\CursorAssistant\policy.json"
 icacls "$env:ProgramData\CursorAssistant" /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"
+Copy-Item .\docs\policy.sample.json "$env:ProgramData\CursorAssistant\policy.json"
 ```
 
 (`S-1-5-32-544` is Administrators, `S-1-5-18` is SYSTEM, `S-1-5-32-545` is Users.)
@@ -159,11 +167,15 @@ and URL schemes other than http and https are never allowed.
   a GUI-driving agent with a terminal could bypass that. Input and terminal tools do not exist yet;
   when they arrive (Phases 4 and 6) shells are blocked by default and the hard boundary is the
   installed layout.
-* **GUI equivalence:** any app the agent may drive is a capability. A file manager can delete files
-  without passing through `PathGuard`. The default-deny interaction allowlist and the OS ACL boundary
-  are the controls; path checks alone are not sufficient. Add applications to `interactiveApplications`
-  with that in mind. Even Notepad's Open and Save dialogs can browse folders by clicking; typed paths
-  are checked, clicked navigation is not, and sealing protects the settings files that matter most.
+* **GUI equivalence:** any app the agent may drive is a capability, and by default it may drive
+  most of them. A file manager can delete or move files without passing through `PathGuard`; an IDE's
+  built-in terminal, File Explorer's address bar, or an Office macro editor can run commands. The
+  controls are: the approval dialog for every click, keystroke, and piece of typed text (it shows the
+  exact text and the window), the blocked list, the protected-window and protected-item checks,
+  destructive escalation, and the OS ACL boundary of the installed layout. The window checks work from
+  titles and names, so they are a strong heuristic, not a guarantee: the hard guarantee for the
+  assistant's own files is still the installed layout. An administrator who wants a tighter boundary
+  lists the allowed applications in `interactiveApplications`.
 * **Hard links:** a hard link to a protected file inside an allowed directory cannot be detected from
   its path. File executors (Phase 6) will refuse to write files whose link count is above one and
   will re-verify the final path from the opened handle.
@@ -177,8 +189,8 @@ and URL schemes other than http and https are never allowed.
   response, which limits impact.
 * **User-level secrets:** Credential Manager entries, the DPAPI fallback files, and the settings seal
   key are readable by any process running as the user. The sandboxed agent cannot reach them; a
-  GUI-driving agent is limited by the interaction allowlist, and the seal detects settings edits made
-  through an app's UI. Code running as the user could still forge a seal.
+  GUI-driving agent is limited by the approval dialog and the protected-window checks, and the seal
+  detects settings edits made through an app's UI. Code running as the user could still forge a seal.
 * **Provider data handling:** whatever the user asks, and any tool output in the conversation (for
   example a window title), is sent to the selected AI provider. The settings window states this; the
   provider's own retention policy applies.

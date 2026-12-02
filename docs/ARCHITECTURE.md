@@ -270,7 +270,8 @@ From Co-pilot mode the assistant can act in other applications ([ADR 0007](adr/0
 
 The flow adds one step to section 4.1: before asking the user, the gateway asks the executor for a
 **preview**. The executor resolves the live window and element (same window as the reading, at most
-three minutes old, control not renamed), checks the interaction allowlist and typed-text rules,
+three minutes old, control not renamed), checks the blocked list, the protected-window rules
+(windows showing the assistant's own files, fullscreen games), and the typed-text rules,
 points the assistant cursor at the target, and returns a summary and risk for the dialog. Just before
 acting it checks again that the window is still in front and the control unchanged.
 

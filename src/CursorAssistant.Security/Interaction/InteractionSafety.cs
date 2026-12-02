@@ -43,6 +43,68 @@ public static partial class InteractionSafety
     }
 
     /// <summary>
+    /// The risk of pressing a key. Delete removes whatever is selected, which in a file manager means
+    /// files, so it always asks.
+    /// </summary>
+    public static RiskLevel KeyRisk(string? keys) =>
+        string.Equals(keys?.Trim(), "Delete", StringComparison.OrdinalIgnoreCase) ? RiskLevel.Destructive : RiskLevel.Sensitive;
+
+    /// <summary>
+    /// Refuses to operate a window that shows the assistant's own files or a credential store, judged by
+    /// its title: a file manager open on such a folder, or an editor with one of those files or folders
+    /// open. Any app can be operated, so this keeps the assistant's code and settings out of reach.
+    /// </summary>
+    public static TextCheck CheckWindowTitle(string? title, PathGuard paths)
+    {
+        string text = title ?? string.Empty;
+        TextCheck byPath = CheckTypedText(text, paths);
+        if (!byPath.IsAllowed)
+        {
+            return byPath with { Reason = "That window shows the assistant's own files or a protected location, so I won't operate it." };
+        }
+
+        foreach (string segment in TitleSeparators().Split(text))
+        {
+            if (IsProtectedName(segment, paths))
+            {
+                return new TextCheck(false, "That window shows the assistant's own files or a protected location, so I won't operate it.", DenialKind.SelfProtection);
+            }
+        }
+
+        return TextCheck.Allowed;
+    }
+
+    /// <summary>
+    /// Whether a file or folder name (as shown in a title or a file list) is one of the assistant's own
+    /// files or folders, or the last folder of a protected location.
+    /// </summary>
+    public static bool IsProtectedName(string? name, PathGuard paths)
+    {
+        string trimmed = (name ?? string.Empty).Trim().TrimStart('*', '●', '•').Trim();
+        if (trimmed.Length == 0)
+        {
+            return false;
+        }
+
+        if (trimmed.StartsWith("cursorassistant", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("cursor-assistant", StringComparison.OrdinalIgnoreCase)
+            || ProtectedFileNames.Contains(trimmed)
+            || trimmed.EndsWith(".seal", StringComparison.OrdinalIgnoreCase)
+            || trimmed.EndsWith(".dpapi", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return paths.ProtectedFolderNames.Contains(trimmed, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The assistant's own data files, recognised by name wherever they appear.</summary>
+    private static readonly HashSet<string> ProtectedFileNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "policy.json", "policy.sample.json", "assistant-settings.json", "preferences.json", "audit.jsonl",
+    };
+
+    /// <summary>
     /// Refuses text that would steer an application (typically a file dialog) into the assistant's own
     /// files or into locations holding credentials. This closes the obvious route around the path
     /// rules: typing a path instead of using a file tool.
@@ -120,4 +182,8 @@ public static partial class InteractionSafety
 
     [GeneratedRegex(@"\bshell:", RegexOptions.IgnoreCase)]
     private static partial Regex ShellUri();
+
+    // " - ", " — ", " | " and similar between the parts of a window title.
+    [GeneratedRegex(@"\s+[-–—|]\s+")]
+    private static partial Regex TitleSeparators();
 }

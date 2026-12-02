@@ -50,7 +50,7 @@ public sealed class SecurityPolicy
     /// <summary>Applications whose windows are never observed. Built-in entries cannot be removed.</summary>
     public required IReadOnlySet<string> PrivateApplications { get; init; }
 
-    /// <summary>Applications the assistant may operate (click, type, press keys).</summary>
+    /// <summary>If not empty, the only applications the assistant may operate (click, type, press keys).</summary>
     public required IReadOnlySet<string> InteractiveApplications { get; init; }
 
     public required bool AllowPointerFallback { get; init; }

@@ -1,6 +1,6 @@
 # ADR 0007: Operating applications through accessibility, borrowing input last
 
-- Status: Accepted
+- Status: Accepted (amended the same day: blocked list instead of allowlist, see below)
 - Date: 2026-12-02
 
 ## Context
@@ -28,10 +28,20 @@ in the live application, and the preview can raise the risk: a control labelled 
 Don't save and similar becomes destructive (always asks, in every mode), as does replacing the text
 of a document that already has content. A preview can also refuse outright.
 
-**Default-deny application allowlist.** Clicking, typing, and pressing keys work only in
-`interactiveApplications` (Notepad, Paint, Calculator by default). Blocked and private applications
-can never be operated, even if listed. Scrolling and window management change nothing and work in any
-non-private window. Pausing screen awareness also pauses operating apps.
+**Any application except blocked ones, and it asks.** Clicking, typing, and pressing keys work in any
+application that is not blocked or private. (The first version allowed only Notepad, Paint, and
+Calculator; the user found that too restrictive, so the model was switched to a blocked list.) The
+default blocked list holds shells and consoles, the Start menu and search, system and security tools,
+process managers, and remote-control clients. Every interaction asks for approval: Operator mode's
+auto-approval applies only to applications an administrator lists in `interactiveApplications`, and
+listing any there restricts operation to just those. Scrolling and window management change nothing
+and work in any non-private window. Pausing screen awareness also pauses operating apps.
+
+**Keep the assistant out of its own files.** With file managers and editors operable, the assistant
+could otherwise click its way to its own code or settings. A window whose title names one of its
+folders or files, or a protected location, is never operated; destructive actions name the selected
+item in the dialog and are refused if it is protected; the Delete key counts as destructive. Fullscreen
+windows without a title bar (games) are never operated.
 
 **Typed text is checked.** Text that points at the assistant's own folders or credential stores
 (drive paths, `%VARS%`, `~`, `file://`, `shell:`, or protected folder names next to a separator) is
@@ -68,8 +78,10 @@ defaults with screen awareness paused, and the user is told.
 - Apps with poor accessibility trees (games, custom-drawn UIs) cannot be operated precisely; the
   assistant says so instead of clicking at guessed coordinates. Vision-planned clicks are not
   implemented.
-- Each new interactive application is a policy decision with real consequences; the sample policy
-  says so next to the setting.
+- Many applications can run commands (an IDE's terminal, File Explorer's address bar, macro
+  editors). With the blocked list, the approval dialog, which shows the exact text and window, is the
+  main control for those; the protected-window checks are heuristics based on titles and names. An
+  administrator who wants a tighter boundary can go back to an explicit list.
 - The seal key lives in the user's own secret store, so a process running as the user with code
   execution could still forge a seal. The seal stops GUI-only tampering (an editor the assistant was
   driving), which is the threat this phase introduces.

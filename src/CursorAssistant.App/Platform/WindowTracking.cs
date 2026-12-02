@@ -84,6 +84,17 @@ internal static unsafe class WindowInspector
 
     public static bool IsMaximized(nint hwnd) => IsZoomed(hwnd);
 
+    /// <summary>Whether the window has a caption (title bar). Borderless fullscreen games do not.</summary>
+    public static bool HasTitleBar(nint hwnd)
+    {
+        const int GwlStyle = -16;
+        const long WsCaption = 0x00C00000;
+        return (GetWindowLongPtr(hwnd, GwlStyle) & WsCaption) == WsCaption;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern long GetWindowLongPtr(nint hwnd, int index);
+
     private static bool IsCloaked(nint hwnd)
     {
         int cloaked = 0;
