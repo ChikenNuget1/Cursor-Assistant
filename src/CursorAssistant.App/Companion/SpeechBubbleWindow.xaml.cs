@@ -12,6 +12,7 @@ public partial class SpeechBubbleWindow : Window
     private readonly DispatcherTimer _hideTimer = new();
     private nint _hwnd;
     private int _generation;
+    private bool _fadingOut;
     private ScreenRect _anchor;
     private MonitorDescriptor? _monitor;
 
@@ -27,6 +28,7 @@ public partial class SpeechBubbleWindow : Window
     public void ShowMessage(string text, string? title, ScreenRect anchor, MonitorDescriptor monitor, TimeSpan duration)
     {
         _generation++;
+        _fadingOut = false;
         _anchor = anchor;
         _monitor = monitor;
 
@@ -50,6 +52,25 @@ public partial class SpeechBubbleWindow : Window
         _hideTimer.Start();
     }
 
+    /// <summary>Updates a visible bubble in place (for streamed replies) or shows a new one.</summary>
+    public void ShowOrUpdate(string text, string? title, ScreenRect anchor, MonitorDescriptor monitor, TimeSpan duration)
+    {
+        if (!IsVisible || _fadingOut || !string.Equals(TitleText.Text, title ?? string.Empty, StringComparison.Ordinal))
+        {
+            ShowMessage(text, title, anchor, monitor, duration);
+            return;
+        }
+
+        _anchor = anchor;
+        _monitor = monitor;
+        BodyText.Text = text;
+        UpdateLayout();
+        Reposition();
+        _hideTimer.Stop();
+        _hideTimer.Interval = duration;
+        _hideTimer.Start();
+    }
+
     public void Dismiss()
     {
         _hideTimer.Stop();
@@ -59,6 +80,7 @@ public partial class SpeechBubbleWindow : Window
         }
 
         int generation = _generation;
+        _fadingOut = true;
         var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(250));
         fade.Completed += (_, _) =>
         {

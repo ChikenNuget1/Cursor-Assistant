@@ -60,6 +60,12 @@ internal sealed class TrayIcon : IDisposable
         items.Add(new WinForms.ToolStripMenuItem(_host.IsStopped ? "Cursor Assistant (stopped)" : $"Cursor Assistant: {_host.Mode.DisplayName()} mode") { Enabled = false });
         items.Add(new WinForms.ToolStripSeparator());
 
+        items.Add(Item("Ask something...", () =>
+        {
+            _host.SetCompanionVisible(true);
+            _host.OpenAskWindow();
+        }));
+        items.Add(Item("Settings...", _host.OpenSettings));
         items.Add(Item(_host.CompanionVisible ? "Hide companion" : "Show companion", () => _host.SetCompanionVisible(!_host.CompanionVisible)));
 
         var modes = new WinForms.ToolStripMenuItem("Mode");

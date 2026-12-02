@@ -1,0 +1,153 @@
+<Window x:Class="CursorAssistant.App.Settings.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Cursor Assistant settings"
+        Width="560" Height="720" MinWidth="480" MinHeight="420"
+        WindowStartupLocation="CenterScreen" Background="#FF161925" Foreground="#FFE6E9F5"
+        FontFamily="Segoe UI" FontSize="13">
+    <Window.Resources>
+        <Style x:Key="Section" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#FFB4C2FF" />
+            <Setter Property="Margin" Value="0,18,0,8" />
+        </Style>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#FFA5ADCB" />
+            <Setter Property="Margin" Value="0,8,0,3" />
+        </Style>
+        <Style x:Key="Note" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#FF7A829E" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="#FF232738" />
+            <Setter Property="Foreground" Value="#FFF1F3FF" />
+            <Setter Property="BorderBrush" Value="#FF3A4060" />
+            <Setter Property="CaretBrush" Value="#FFF1F3FF" />
+            <Setter Property="Padding" Value="6,4" />
+        </Style>
+        <Style TargetType="PasswordBox">
+            <Setter Property="Background" Value="#FF232738" />
+            <Setter Property="Foreground" Value="#FFF1F3FF" />
+            <Setter Property="BorderBrush" Value="#FF3A4060" />
+            <Setter Property="CaretBrush" Value="#FFF1F3FF" />
+            <Setter Property="Padding" Value="6,4" />
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="12,4" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="MinHeight" Value="28" />
+        </Style>
+        <Style TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#FFE6E9F5" />
+            <Setter Property="Margin" Value="0,0,18,0" />
+        </Style>
+        <Style TargetType="CheckBox">
+            <Setter Property="Foreground" Value="#FFE6E9F5" />
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="#FF1C1F2E" Padding="16,10">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="Close" Click="OnClose" />
+                <TextBlock x:Name="StatusText" VerticalAlignment="Center" Foreground="#FF8B93B0" TextWrapping="Wrap" />
+            </DockPanel>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20,4,20,20">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Note}" Margin="0,12,0,0"
+                           Text="Only you can change these settings. The assistant has no way to read or modify them, and API keys are stored in Windows Credential Manager, never shown to the AI or written to logs." />
+
+                <TextBlock Style="{StaticResource Section}" Text="AI provider" />
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="DeepSeekRadio" Content="DeepSeek" GroupName="Provider" Checked="OnProviderChanged" />
+                    <RadioButton x:Name="AnthropicRadio" Content="Anthropic Claude" GroupName="Provider" Checked="OnProviderChanged" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource Note}" Text="Switching provider or model starts a new conversation." />
+
+                <Border Margin="0,12,0,0" Padding="12" CornerRadius="8" Background="#FF1C1F2E">
+                    <StackPanel>
+                        <TextBlock Text="DeepSeek" FontWeight="SemiBold" />
+                        <TextBlock Style="{StaticResource Label}" Text="Model" />
+                        <TextBox x:Name="DeepSeekModelBox" LostFocus="OnFieldChanged" />
+                        <TextBlock Style="{StaticResource Label}" Text="Thinking" />
+                        <ComboBox x:Name="DeepSeekReasoningBox" SelectionChanged="OnFieldChanged">
+                            <ComboBoxItem Tag="none" Content="Off: fastest replies (recommended for voice)" />
+                            <ComboBoxItem Tag="low" Content="Low" />
+                            <ComboBoxItem Tag="high" Content="High: slower, for harder questions" />
+                        </ComboBox>
+                        <TextBlock Style="{StaticResource Label}" Text="API key" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Remove" Click="OnRemoveDeepSeekKey" />
+                            <Button DockPanel.Dock="Right" Content="Save key" Click="OnSaveDeepSeekKey" />
+                            <PasswordBox x:Name="DeepSeekKeyBox" />
+                        </DockPanel>
+                        <TextBlock x:Name="DeepSeekKeyStatus" Style="{StaticResource Note}" />
+                        <TextBlock Style="{StaticResource Note}"
+                                   Text="Create a key at platform.deepseek.com. Requests, including anything you ask about, are processed by DeepSeek." />
+                    </StackPanel>
+                </Border>
+
+                <Border Margin="0,10,0,0" Padding="12" CornerRadius="8" Background="#FF1C1F2E">
+                    <StackPanel>
+                        <TextBlock Text="Anthropic Claude" FontWeight="SemiBold" />
+                        <TextBlock Style="{StaticResource Label}" Text="Model" />
+                        <TextBox x:Name="AnthropicModelBox" LostFocus="OnFieldChanged" />
+                        <TextBlock Style="{StaticResource Label}" Text="Effort" />
+                        <ComboBox x:Name="AnthropicEffortBox" SelectionChanged="OnFieldChanged">
+                            <ComboBoxItem Tag="low" Content="Low: quickest replies (recommended for voice)" />
+                            <ComboBoxItem Tag="medium" Content="Medium" />
+                            <ComboBoxItem Tag="high" Content="High: slower, for harder tasks" />
+                        </ComboBox>
+                        <TextBlock Style="{StaticResource Label}" Text="API key" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Remove" Click="OnRemoveAnthropicKey" />
+                            <Button DockPanel.Dock="Right" Content="Save key" Click="OnSaveAnthropicKey" />
+                            <PasswordBox x:Name="AnthropicKeyBox" />
+                        </DockPanel>
+                        <TextBlock x:Name="AnthropicKeyStatus" Style="{StaticResource Note}" />
+                        <TextBlock Style="{StaticResource Note}" Text="Create a key at console.anthropic.com." />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Style="{StaticResource Section}" Text="Voice" />
+                <TextBlock Style="{StaticResource Label}" Text="Push-to-talk key (hold while speaking)" Margin="0,0,0,3" />
+                <ComboBox x:Name="PushToTalkBox" SelectionChanged="OnFieldChanged" />
+                <CheckBox x:Name="SpokenRepliesBox" Margin="0,12,0,0" Content="Speak replies to voice questions" Checked="OnFieldChanged" Unchecked="OnFieldChanged" />
+                <TextBlock Style="{StaticResource Label}" Text="Voice" />
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Test" Click="OnTestVoice" />
+                    <ComboBox x:Name="VoiceBox" SelectionChanged="OnFieldChanged" />
+                </DockPanel>
+                <TextBlock Style="{StaticResource Label}" Text="Speaking speed" />
+                <Slider x:Name="RateSlider" Minimum="-5" Maximum="5" TickFrequency="1" IsSnapToTickEnabled="True" ValueChanged="OnRateChanged" />
+
+                <TextBlock Style="{StaticResource Section}" Text="Speech recognition" />
+                <TextBlock Style="{StaticResource Note}" Margin="0,0,0,4"
+                           Text="Speech is recognized on this PC with Whisper; your voice never leaves it." />
+                <TextBlock Style="{StaticResource Label}" Text="Language" />
+                <ComboBox x:Name="LanguageBox" SelectionChanged="OnFieldChanged">
+                    <ComboBoxItem Tag="auto" Content="Detect automatically" />
+                    <ComboBoxItem Tag="en" Content="English" />
+                    <ComboBoxItem Tag="ja" Content="Japanese" />
+                    <ComboBoxItem Tag="zh" Content="Chinese" />
+                    <ComboBoxItem Tag="ko" Content="Korean" />
+                    <ComboBoxItem Tag="es" Content="Spanish" />
+                    <ComboBoxItem Tag="fr" Content="French" />
+                    <ComboBoxItem Tag="de" Content="German" />
+                </ComboBox>
+                <TextBlock Style="{StaticResource Label}" Text="Speech model" />
+                <DockPanel>
+                    <Button x:Name="DownloadButton" DockPanel.Dock="Right" Content="Download" Click="OnDownloadModel" />
+                    <TextBlock x:Name="ModelStatus" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </DockPanel>
+                <ProgressBar x:Name="DownloadProgress" Height="6" Margin="0,8,0,0" Maximum="1" Visibility="Collapsed" />
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>
