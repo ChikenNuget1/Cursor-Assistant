@@ -51,14 +51,19 @@ where needed.
   SCREEN badge, own-window exclusion). Never write captures or window text to disk or logs.
 - Interaction executors derive from `WindowActionExecutor` (preview, blocked-list check,
   protected-window and fullscreen checks, always-ask for apps that can run commands, element
-  re-validation). Never send input without `InputInjector.WaitForIdleAsync`, never type before
-  `UiActions.TryFocus` confirms focus, and never make the Allow button in `ConfirmationWindow`
-  invokable through UI Automation.
+  re-validation). They act on the window `InteractionSession` read last, never on whatever has
+  focus; re-check it with `ScreenObservation.Recheck` (ADR 0010). Never send input without
+  `InputInjector.WaitForIdleAsync` and a `FocusLease` from `BorrowFocusAsync`, check
+  `FocusLease.StillInFront` right before every send, never type before `UiActions.TryFocus` confirms
+  focus, and never make the Allow button in `ConfirmationWindow` invokable through UI Automation.
+  The only other synthetic input is `WindowActivator.GiveBack`'s Alt hold, for returning focus to the
+  user's own window.
 - `app.launch` never hands the model's text to Windows: names are matched against the Start menu
   (`InstalledApps`, `InstalledApplicationMatcher`) and the entry must pass
   `ApplicationGuard.CheckInstalled`, which the executor runs again right before starting it.
 - `InteractionEndToEndTests` drive real Calculator and run only with `CURSOR_ASSISTANT_E2E=1`
-  (Calculator must be closed first); so does the end-to-end test in `LaunchApplicationTests`, whose
+  (Calculator and Character Map must be closed first, and the keyboard and mouse left alone while
+  they run: the background test checks the user's window stays in front); so does the end-to-end test in `LaunchApplicationTests`, whose
   other tests read this PC's real Start menu. Desktop UI tests share the non-parallel
   `DesktopUiCollection`.
 - Settings files are sealed (`SettingsSeal`); write them only through their stores.

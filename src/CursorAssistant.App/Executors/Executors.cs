@@ -43,8 +43,10 @@ internal sealed class ActiveWindowExecutor(ScreenObservation observation) : IToo
 }
 
 /// <summary>
-/// Reads the active window's text and controls through UI Automation, off the UI thread, and
-/// remembers the numbered elements so the ui tools can act on them.
+/// Reads a window's text and controls through UI Automation, off the UI thread, and remembers the
+/// window and its numbered elements so the ui tools act on that window, wherever the user goes next.
+/// The window is the active one, or one from window.list, which is read where it is, without
+/// bringing it to the front.
 /// </summary>
 internal sealed class ReadWindowExecutor(ScreenObservation observation, InteractionSession session) : IToolExecutor
 {
@@ -54,7 +56,26 @@ internal sealed class ReadWindowExecutor(ScreenObservation observation, Interact
 
     public async Task<ActionResult> ExecuteAsync(ValidatedAction action, CancellationToken cancellationToken)
     {
-        ObservationTarget target = await observation.ResolveTargetAsync(cancellationToken);
+        ObservationTarget target;
+        if (action.Arguments.TryGetValue("window", out string? id) && !string.IsNullOrWhiteSpace(id))
+        {
+            (WindowInfo? listed, string? problem) = session.ResolveWindow(id);
+            if (listed is null)
+            {
+                return ActionResult.Failure(action.RequestId, problem!);
+            }
+
+            target = observation.Recheck(listed);
+            if (target.Window is null && target.Denial != DenialKind.BlockedApplication)
+            {
+                return ActionResult.Failure(action.RequestId, target.Refusal!);
+            }
+        }
+        else
+        {
+            target = await observation.ResolveTargetAsync(cancellationToken);
+        }
+
         if (target.Window is null)
         {
             return ScreenResults.Refused(action, target.Refusal!);
@@ -73,7 +94,10 @@ internal sealed class ReadWindowExecutor(ScreenObservation observation, Interact
 
         if (!reading.HasContent)
         {
-            return ActionResult.Failure(action.RequestId, (reading.Problem ?? "Nothing readable was found.") + " Try screen.capture instead.");
+            string hint = NativeMethods.IsIconic(target.Window.Handle)
+                ? " The window is minimized; restore it with window.arrange and read it again."
+                : " Try screen.capture instead.";
+            return ActionResult.Failure(action.RequestId, (reading.Problem ?? "Nothing readable was found.") + hint);
         }
 
         session.SetReading(target.Window, reading);

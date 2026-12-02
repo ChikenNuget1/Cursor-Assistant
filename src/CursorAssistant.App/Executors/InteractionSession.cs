@@ -4,9 +4,10 @@ using CursorAssistant.Vision;
 namespace CursorAssistant.App.Executors;
 
 /// <summary>
-/// The broker's memory of what the assistant last read: the numbered elements of the active window
-/// and the numbered window list. Numbers are only honoured for the same window and for a short time,
-/// so the assistant can never act on something it did not just see.
+/// The broker's memory of what the assistant last read: the window it read with its numbered
+/// elements, and the numbered window list. The ui tools act on the window read last, not on whatever
+/// has focus, so the user can switch windows while the assistant works. Numbers are only honoured for
+/// a short time, so the assistant can never act on something it did not just see.
 /// </summary>
 internal sealed class InteractionSession
 {
@@ -38,19 +39,17 @@ internal sealed class InteractionSession
         }
     }
 
-    /// <summary>Finds a numbered element, checking it belongs to the window the user is in now.</summary>
-    public (UiElementRef? Element, string? Problem) ResolveElement(string? id, WindowInfo current)
+    /// <summary>
+    /// The window the ui tools act on: the one read last, as long as the reading is recent. It does
+    /// not have to be in front; callers check it is still open before acting.
+    /// </summary>
+    public (WindowInfo? Window, string? Problem) ResolveTarget()
     {
         lock (_gate)
         {
             if (_reading is null || _readWindow is null)
             {
-                return (null, "Read the window with screen.read_window first, then use the element numbers it shows.");
-            }
-
-            if (_readWindow.Handle != current.Handle || _readWindow.ProcessId != current.ProcessId)
-            {
-                return (null, "The active window has changed since it was read. Read it again.");
+                return (null, "Read the window to act on with screen.read_window first (for a window in the background, pass its number from window.list).");
             }
 
             if (DateTime.UtcNow - _readAt > MaxAge)
@@ -58,12 +57,27 @@ internal sealed class InteractionSession
                 return (null, "That reading is out of date. Read the window again.");
             }
 
-            if (!TryParseNumber(id, out int number) || !_reading.Elements.TryGetValue(number, out UiElementRef? element))
+            return (_readWindow, null);
+        }
+    }
+
+    /// <summary>Finds a numbered element of the last reading, together with the window it belongs to.</summary>
+    public (WindowInfo? Window, UiElementRef? Element, string? Problem) ResolveElement(string? id)
+    {
+        lock (_gate)
+        {
+            (WindowInfo? window, string? problem) = ResolveTarget();
+            if (window is null)
             {
-                return (null, $"There is no element #{id} in the last reading. Use a number shown in screen.read_window.");
+                return (null, null, problem);
             }
 
-            return (element, null);
+            if (!TryParseNumber(id, out int number) || !_reading!.Elements.TryGetValue(number, out UiElementRef? element))
+            {
+                return (null, null, $"There is no element #{id} in the last reading. Use a number shown in screen.read_window.");
+            }
+
+            return (window, element, null);
         }
     }
 

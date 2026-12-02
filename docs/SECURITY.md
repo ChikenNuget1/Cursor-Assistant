@@ -104,9 +104,12 @@ From Co-pilot mode the assistant can click, type, press keys, scroll, and arrang
   files (its source, install, data, or policy folder, its settings, seal, key, or audit files) or a
   protected location (`.ssh`, browser profiles, the Startup folder, ...) is never operated. Destructive
   actions name the selected item in the dialog and are refused if that item is one of those.
-* **Only what it just read.** The model names controls by the numbers from its last reading of the
-  same window. The broker holds the real references, honours a number for three minutes at most, and
-  refuses if the control has been renamed (so a "Save" that became "Delete" is not pressed).
+* **Only what it just read, where it read it.** The model names controls by the numbers from its
+  last reading. The broker holds the real references and the window they came from, acts in that
+  window even if the user has switched to another one (so a focus change can't redirect a click or a
+  key), honours a number for three minutes at most, refuses if the window has closed or now belongs to
+  another process, and refuses if the control has been renamed (so a "Save" that became "Delete" is
+  not pressed).
 * **The dialog says what will really happen.** Before asking, the executor previews the live target.
   Labels such as Delete, Remove, Don't save, Send, Submit, Pay, Buy, Transfer, Sign out, or Reset make
   the click destructive, which always asks, in every mode. Replacing text in a document that already
@@ -119,9 +122,13 @@ From Co-pilot mode the assistant can click, type, press keys, scroll, and arrang
   key, no Alt+F4, no paste. The Delete key counts as destructive, because in a file manager it deletes
   files.
 * **The user's input comes first.** Pointer and keyboard are borrowed only when accessibility cannot
-  do the job, only after 0.9 s without user input, only on the window actually under the click point,
-  with the pointer restored. Typing stops the instant the user presses a key or clicks. Administrators
-  can turn pointer borrowing off (`allowPointerFallback`).
+  do the job, only after 0.9 s without user input, only while the target is really in front (checked
+  right before every send), only on the window actually under the click point, with the pointer
+  restored and the user's window given back. Typing stops the instant the user presses a key or
+  clicks or another window takes over. When an app brings itself forward after an accessibility
+  action, the user's window is given back too, briefly holding Alt if Windows refuses otherwise; this
+  happens only if the user hasn't pressed a key or clicked since the action began. Administrators can
+  turn pointer borrowing off (`allowPointerFallback`).
 * **Games stay untouched.** Fullscreen windows without a title bar (games, fullscreen video) are
   never operated, so games are never sent input.
 

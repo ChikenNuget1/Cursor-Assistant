@@ -13,9 +13,18 @@ public sealed class InteractionSessionTests
     [Fact]
     public void Elements_need_a_reading_first()
     {
-        (UiElementRef? element, string? problem) = new InteractionSession().ResolveElement("#1", Notepad);
+        (_, UiElementRef? element, string? problem) = new InteractionSession().ResolveElement("#1");
 
         Assert.Null(element);
+        Assert.Contains("read_window", problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Actions_without_an_element_need_a_reading_too()
+    {
+        (WindowInfo? window, string? problem) = new InteractionSession().ResolveTarget();
+
+        Assert.Null(window);
         Assert.Contains("read_window", problem, StringComparison.Ordinal);
     }
 
@@ -28,30 +37,43 @@ public sealed class InteractionSessionTests
         var session = new InteractionSession();
         session.SetReading(Notepad, Reading(7, "Save"));
 
-        (UiElementRef? element, _) = session.ResolveElement(id, Notepad);
+        (WindowInfo? window, UiElementRef? element, _) = session.ResolveElement(id);
 
         Assert.Equal("Save", element?.Name);
+        Assert.Equal(Notepad, window);
     }
 
     [Fact]
-    public void Numbers_from_one_window_never_act_on_another()
+    public void Actions_target_the_window_that_was_read_not_the_one_in_front()
     {
+        // The session never asks which window has focus: switching windows can't redirect an action.
         var session = new InteractionSession();
         session.SetReading(Notepad, Reading(7, "Save"));
 
-        (UiElementRef? element, string? problem) = session.ResolveElement("#7", Paint);
+        Assert.Equal(Notepad, session.ResolveTarget().Window);
+        Assert.Equal(Notepad, session.ResolveElement("#7").Window);
+    }
 
-        Assert.Null(element);
-        Assert.Contains("changed", problem, StringComparison.Ordinal);
+    [Fact]
+    public void A_new_reading_moves_the_target_and_retires_the_old_numbers()
+    {
+        var session = new InteractionSession();
+        session.SetReading(Notepad, Reading(7, "Save"));
+        session.SetReading(Paint, Reading(3, "Brush"));
+
+        Assert.Equal(Paint, session.ResolveTarget().Window);
+        Assert.Null(session.ResolveElement("#7").Element);
+        Assert.Equal("Brush", session.ResolveElement("#3").Element?.Name);
     }
 
     [Fact]
     public void A_reused_window_handle_in_another_process_is_not_the_same_window()
     {
-        var session = new InteractionSession();
-        session.SetReading(Notepad, Reading(7, "Save"));
-
-        Assert.Null(session.ResolveElement("#7", Notepad with { ProcessId = 99 }).Element);
+        Assert.True(ScreenObservation.IsSameWindow(Notepad, Notepad));
+        Assert.False(ScreenObservation.IsSameWindow(Notepad, Notepad with { ProcessId = 99 }));
+        Assert.False(ScreenObservation.IsSameWindow(Notepad, Notepad with { ClassName = "Other" }));
+        Assert.False(ScreenObservation.IsSameWindow(Notepad, Paint));
+        Assert.False(ScreenObservation.IsSameWindow(Notepad, null));
     }
 
     [Theory]
@@ -64,7 +86,7 @@ public sealed class InteractionSessionTests
         var session = new InteractionSession();
         session.SetReading(Notepad, Reading(7, "Save"));
 
-        Assert.Null(session.ResolveElement(id, Notepad).Element);
+        Assert.Null(session.ResolveElement(id).Element);
     }
 
     [Fact]

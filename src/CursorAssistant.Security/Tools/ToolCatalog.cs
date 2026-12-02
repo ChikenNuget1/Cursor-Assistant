@@ -30,14 +30,15 @@ public static class ToolCatalog
 
     public static readonly ToolDescriptor ReadWindow = new(
         "screen.read_window",
-        "Read the text and controls of the window the user is working in through Windows accessibility. " +
-        "Precise and cheap for editors, terminals, browsers, documents, and dialogs. Games and custom-drawn " +
-        "apps expose little; use screen.capture for those.",
+        "Read the text and controls of the window the user is working in, or of another window by its number " +
+        "from window.list, through Windows accessibility, without bringing it to the front. The ui tools then act " +
+        "on the window read last, even if the user switches to another one. Precise and cheap for editors, " +
+        "terminals, browsers, documents, and dialogs. Games and custom-drawn apps expose little; use screen.capture for those.",
         ToolCategory.Observation,
         OperatingMode.Companion,
         RiskLevel.ReadOnly,
-        [],
-        "Read the active window");
+        [new ArgumentSpec("window", "Optional window number from the latest window.list. Default: the window the user is working in.", Required: false, MaxLength: 8)],
+        "Read a window");
 
     public static readonly ToolDescriptor CaptureScreen = new(
         "screen.capture",
@@ -84,8 +85,8 @@ public static class ToolCatalog
 
     public static readonly ToolDescriptor Click = new(
         "ui.click",
-        "Click, press, toggle, select, or expand an element of the active window, by its number from screen.read_window. " +
-        "Works through accessibility; the user's mouse is only borrowed when nothing else works.",
+        "Click, press, toggle, select, or expand an element, by its number from the latest screen.read_window, in the window that was read. " +
+        "Works through accessibility, even with that window in the background; the user's mouse is only borrowed when nothing else works.",
         ToolCategory.Input,
         OperatingMode.CoPilot,
         RiskLevel.Sensitive,
@@ -94,7 +95,7 @@ public static class ToolCatalog
 
     public static readonly ToolDescriptor SetText = new(
         "ui.set_text",
-        "Replace the text in an edit box or document of the active window, by its number from screen.read_window.",
+        "Replace the text in an edit box or document, by its number from the latest screen.read_window, in the window that was read.",
         ToolCategory.Input,
         OperatingMode.CoPilot,
         RiskLevel.Sensitive,
@@ -103,7 +104,8 @@ public static class ToolCatalog
 
     public static readonly ToolDescriptor PressKeys = new(
         "ui.press_keys",
-        "Press a key or shortcut in the active window. Allowed: " + string.Join(", ", AllowedKeys) + ".",
+        "Press a key or shortcut in the window read last with screen.read_window. If it is in the background it comes to the front for a moment, " +
+        "so prefer ui.click when a button does the same. Allowed: " + string.Join(", ", AllowedKeys) + ".",
         ToolCategory.Input,
         OperatingMode.CoPilot,
         RiskLevel.Sensitive,
@@ -112,7 +114,7 @@ public static class ToolCatalog
 
     public static readonly ToolDescriptor Scroll = new(
         "ui.scroll",
-        "Scroll the active window, or a scrollable element in it (by its number from screen.read_window).",
+        "Scroll the window read last with screen.read_window, or a scrollable element in it (by its number from that reading).",
         ToolCategory.Input,
         OperatingMode.CoPilot,
         RiskLevel.Reversible,

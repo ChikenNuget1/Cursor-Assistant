@@ -78,7 +78,7 @@ from screen context. Verified: UI Automation reading of a real window, real scre
 exclusion (100% visible to 0%), image transport to both providers against recorded requests.
 Not yet verified: a live conversation that uses the screen tools.
 
-### Phase 4: Computer interaction (merged; follow-up on `feature/launch-installed-apps`)
+### Phase 4: Computer interaction (merged; follow-up on `feature/background-actions`)
 - [x] UIA-pattern executors: `ui.click` (invoke, toggle, select, expand), `ui.set_text` (value
       pattern with read-back), `ui.press_keys` (allowlisted keys only), `ui.scroll`
       ([ADR 0007](adr/0007-operating-applications.md))
@@ -106,6 +106,10 @@ Not yet verified: a live conversation that uses the screen tools.
 - [x] `app.launch` opens any Start-menu app by name, except blocked or private
       apps, command-line programs, installers, and shortcuts to documents, scripts, links, or system
       folders (`launchInstalledApplications`, [ADR 0008](adr/0008-launching-installed-applications.md))
+- [x] Actions follow the window they were planned for: `ui.*` tools act on the window read last,
+      even in the background; `screen.read_window` reads a listed window without focusing it; apps
+      that pull themselves forward and borrowed focus give the user's window back
+      ([ADR 0010](adr/0010-actions-follow-the-planned-window.md))
 
 **Milestone M4 (reached, pending a live API key):** verified end to end against real Calculator
 through the gateway (read, five approved clicks, display read back) with the opt-in test

@@ -30,8 +30,8 @@ public sealed class EndToEndFactAttribute : FactAttribute
 
 /// <summary>
 /// The whole Phase 4 path against a real app: gateway, permission check, preview, confirmation,
-/// executor, UI Automation. Uses Windows Calculator, which is on the default interaction allowlist and
-/// keeps no documents. Never borrows the pointer or keyboard.
+/// executor, UI Automation. Uses Windows Calculator, which keeps no documents. Never borrows the
+/// pointer; one test presses a key in Calculator while Character Map stands in for the user's window.
 /// </summary>
 [Collection(DesktopUiCollection.Name)]
 public sealed partial class InteractionEndToEndTests : IDisposable
@@ -68,6 +68,8 @@ public sealed partial class InteractionEndToEndTests : IDisposable
         _gateway.Register(new ReadWindowExecutor(observation, session));
         _gateway.Register(new ClickExecutor(services, allowPointerFallback: false));
         _gateway.Register(new ScrollExecutor(services));
+        _gateway.Register(new PressKeysExecutor(services));
+        _gateway.Register(new ListWindowsExecutor(services));
         _gateway.Seal();
     }
 
@@ -98,28 +100,79 @@ public sealed partial class InteractionEndToEndTests : IDisposable
         Assert.Empty(_prompt.Requests);
     }
 
-    /// <summary>Opens Calculator, works out 7 + 2 through the gateway, checks the display, and closes it.</summary>
-    private async Task OperateCalculatorAsync()
+    /// <summary>
+    /// The user keeps working in another app (Character Map stands in for it): the assistant reads
+    /// Calculator behind it, clicks its buttons, and presses a key in it, and the user's window is in
+    /// front again after every action.
+    /// </summary>
+    [EndToEndFact]
+    public async Task It_operates_calculator_behind_the_users_window_and_leaves_them_in_front()
+    {
+        _modes.SetByUser(OperatingMode.Operator);
+        Assert.True(Process.GetProcessesByName("charmap").Length == 0, "Close Character Map before running this test.");
+
+        await WithCalculatorAsync(async _ =>
+        {
+            Process.Start(new ProcessStartInfo("charmap.exe") { UseShellExecute = true })?.Dispose();
+            try
+            {
+                nint user = (await WaitForWindowAsync("charmap")).Handle;
+                await Task.Delay(500);
+                Assert.True(await _dispatcher.InvokeAsync(() => WindowActivator.Activate(user)), "Character Map could not take focus.");
+
+                string number = await FindWindowNumberAsync("CalculatorApp");
+                Dictionary<string, int> buttons = await ReadButtonsAsync(number);
+                foreach (string name in new[] { "Clear", "Seven", "Plus", "Two", "Equals" })
+                {
+                    await ClickAsync(buttons, name);
+                    Assert.True(WindowFocus.IsInFront(user), $"After clicking {name}, {ForegroundName()} is in front instead of the user's window.");
+                }
+
+                Assert.Contains("Display is 9", (await ReadAsync(number)).Output, StringComparison.Ordinal);
+
+                ActionResult press = await _gateway.RequestAsync(Request("ui.press_keys", ("keys", "Escape")));
+                Assert.True(press.Status == ActionStatus.Succeeded, $"{press.Status} {press.Message}");
+                Assert.True(WindowFocus.IsInFront(user), $"After the key press, {ForegroundName()} is in front instead of the user's window.");
+                Assert.Contains("Display is 0", (await ReadAsync(number)).Output, StringComparison.Ordinal);
+            }
+            finally
+            {
+                foreach (Process process in Process.GetProcessesByName("charmap"))
+                {
+                    process.Kill();
+                    process.WaitForExit(5000);
+                    process.Dispose();
+                }
+            }
+        });
+
+        Assert.Empty(_prompt.Requests);
+    }
+
+    /// <summary>Opens Calculator, works out 7 + 2 through the gateway, and checks the display.</summary>
+    private Task OperateCalculatorAsync() => WithCalculatorAsync(async calculator =>
+    {
+        Assert.True(await _dispatcher.InvokeAsync(() => WindowActivator.Activate(calculator.Handle)), "Calculator could not be brought to the front.");
+
+        Dictionary<string, int> buttons = await ReadButtonsAsync();
+        foreach (string name in new[] { "Clear", "Seven", "Plus", "Two", "Equals" })
+        {
+            await ClickAsync(buttons, name);
+        }
+
+        ActionResult reading = await _gateway.RequestAsync(Request("screen.read_window"));
+        Assert.Contains("Display is 9", reading.Output, StringComparison.Ordinal);
+    });
+
+    /// <summary>Opens Calculator, runs the test against it, and closes it.</summary>
+    private static async Task WithCalculatorAsync(Func<WindowInfo, Task> test)
     {
         Assert.True(Process.GetProcessesByName("CalculatorApp").Length == 0, "Close Calculator before running this test; it must not touch your own window.");
 
         Process.Start(new ProcessStartInfo("calc.exe") { UseShellExecute = true })?.Dispose();
         try
         {
-            WindowInfo calculator = await WaitForWindowAsync("CalculatorApp");
-            Assert.True(await _dispatcher.InvokeAsync(() => WindowActivator.Activate(calculator.Handle)), "Calculator could not be brought to the front.");
-
-            Dictionary<string, int> buttons = await ReadButtonsAsync();
-            foreach (string name in new[] { "Clear", "Seven", "Plus", "Two", "Equals" })
-            {
-                Assert.True(buttons.TryGetValue(name, out int id), $"No '{name}' button in the reading.");
-                ActionResult click = await _gateway.RequestAsync(Request("ui.click", ("element", $"#{id}")));
-                Assert.True(click.Status == ActionStatus.Succeeded, $"{name}: {click.Status} {click.Message}");
-                await Task.Delay(150);
-            }
-
-            ActionResult reading = await _gateway.RequestAsync(Request("screen.read_window"));
-            Assert.Contains("Display is 9", reading.Output, StringComparison.Ordinal);
+            await test(await WaitForWindowAsync("CalculatorApp"));
         }
         finally
         {
@@ -132,9 +185,32 @@ public sealed partial class InteractionEndToEndTests : IDisposable
         }
     }
 
-    private async Task<Dictionary<string, int>> ReadButtonsAsync()
+    private async Task ClickAsync(Dictionary<string, int> buttons, string name)
     {
-        ActionResult result = await _gateway.RequestAsync(Request("screen.read_window"));
+        Assert.True(buttons.TryGetValue(name, out int id), $"No '{name}' button in the reading.");
+        ActionResult click = await _gateway.RequestAsync(Request("ui.click", ("element", $"#{id}")));
+        Assert.True(click.Status == ActionStatus.Succeeded, $"{name}: {click.Status} {click.Message}");
+        await Task.Delay(150);
+    }
+
+    private Task<ActionResult> ReadAsync(string? window) =>
+        _gateway.RequestAsync(window is null ? Request("screen.read_window") : Request("screen.read_window", ("window", window)));
+
+    private async Task<string> FindWindowNumberAsync(string processName)
+    {
+        ActionResult list = await _gateway.RequestAsync(Request("window.list"));
+        Assert.True(list.Status == ActionStatus.Succeeded, list.Message);
+        Match match = Regex.Match(list.Output ?? string.Empty, $@"^(?<n>\d+)\. .*\({Regex.Escape(processName)}\)", RegexOptions.Multiline);
+        Assert.True(match.Success, $"{processName} is not in the window list:\n{list.Output}");
+        return match.Groups["n"].Value;
+    }
+
+    private static string ForegroundName() =>
+        WindowInspector.Describe(WindowFocus.Foreground())?.Snapshot.Describe() ?? "no window";
+
+    private async Task<Dictionary<string, int>> ReadButtonsAsync(string? window = null)
+    {
+        ActionResult result = await ReadAsync(window);
         Assert.True(result.Status == ActionStatus.Succeeded, result.Message);
         Assert.Contains("CalculatorApp", result.Message, StringComparison.Ordinal);
 

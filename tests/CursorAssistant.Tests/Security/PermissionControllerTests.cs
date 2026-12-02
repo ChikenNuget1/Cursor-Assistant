@@ -177,6 +177,20 @@ public sealed class PermissionControllerTests : IDisposable
     }
 
     [Fact]
+    public void Reading_a_background_window_is_still_a_bounded_observation()
+    {
+        PermissionController controller = _env.CreateController();
+
+        PermissionDecision read = controller.Evaluate(Request("screen.read_window", ("window", "3")), Companion);
+        Assert.Equal(DecisionOutcome.Allowed, read.Outcome);
+        Assert.Equal(DenialKind.InvalidArguments, controller.Evaluate(Request("screen.read_window", ("window", "123456789")), Companion).Denial);
+        Assert.Equal(DenialKind.ObservationPaused, controller.Evaluate(Request("screen.read_window", ("window", "3")), Companion with { ObservationEnabled = false }).Denial);
+
+        // The ui tools take no window argument: they act only on the window that was read.
+        Assert.Equal(DenialKind.InvalidArguments, controller.Evaluate(Request("ui.press_keys", ("keys", "Enter"), ("window", "3")), Operator).Denial);
+    }
+
+    [Fact]
     public void Everything_is_denied_while_the_emergency_stop_is_engaged()
     {
         PermissionDecision d = _env.CreateController().Evaluate(Request("companion.say", ("text", "hi")), Operator with { EmergencyStopEngaged = true });
