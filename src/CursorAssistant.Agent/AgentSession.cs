@@ -16,7 +16,13 @@ namespace CursorAssistant.Agent;
 /// </summary>
 public sealed class AgentSession
 {
-    public const int MaxModelCallsPerTurn = 8;
+    /// <summary>
+    /// AI round trips per request. Operating an app takes about two per step (read the window, then
+    /// act), so this allows roughly twenty steps. Past it the agent pauses with the conversation intact,
+    /// and the user can say "continue" to carry on. The broker enforces a hard cap above this one.
+    /// </summary>
+    public const int MaxModelCallsPerTurn = 40;
+    public const string PauseMessage = "This is taking a lot of steps, so I've paused here. Say \"continue\" and I'll pick up where I left off.";
     public const int MaxHistoryMessages = 400;
     public const int MaxHistoryImages = 12;
     public const int MaxIdenticalFailures = 2;
@@ -135,7 +141,8 @@ public sealed class AgentSession
             {
                 if (step > MaxModelCallsPerTurn)
                 {
-                    await SayAsync(turn, "I've taken too many steps on this request, so I'm stopping here.", final: true, ct).ConfigureAwait(false);
+                    // Every tool call so far has its result, so the next request can pick up from here.
+                    await SayAsync(turn, PauseMessage, final: true, ct).ConfigureAwait(false);
                     outcome = "step_limit";
                     break;
                 }

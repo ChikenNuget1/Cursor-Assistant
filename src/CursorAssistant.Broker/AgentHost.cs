@@ -15,7 +15,11 @@ namespace CursorAssistant.Broker;
 /// </summary>
 public sealed class AgentHost : IAsyncDisposable
 {
-    public const int MaxModelCallsPerTurn = 10;
+    /// <summary>
+    /// Hard cap on AI requests per turn, whatever the agent does. It sits above the agent's own limit
+    /// (<c>AgentSession.MaxModelCallsPerTurn</c>), so a well-behaved agent pauses politely first.
+    /// </summary>
+    public const int MaxModelCallsPerTurn = 50;
     public const int MaxMessagesPerModelCall = 1000;
     public const int MaxSpokenChunk = 4000;
 
