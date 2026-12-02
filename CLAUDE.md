@@ -44,5 +44,6 @@ where needed.
 - `AgentSandboxTests` launch the real agent executable in the real sandbox.
 - `WhisperIntegrationTests` run only when the speech model is installed in
   `%LOCALAPPDATA%\CursorAssistant\models`.
-- Credential Manager can be unavailable in sandboxed shells (`cmdkey` fails with error 8); the
-  credential test reports that instead of failing.
+- Credential Manager on the development machine refuses all writes (Win32 error 8; it is full of
+  Xbox `XblGrts` tokens). The credential test reports that instead of failing, and the app falls
+  back to `ProtectedFileSecretStore` (DPAPI files).

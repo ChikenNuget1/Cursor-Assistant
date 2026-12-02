@@ -61,7 +61,7 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="20,4,20,20">
             <StackPanel>
                 <TextBlock Style="{StaticResource Note}" Margin="0,12,0,0"
-                           Text="Only you can change these settings. The assistant has no way to read or modify them, and API keys are stored in Windows Credential Manager, never shown to the AI or written to logs." />
+                           Text="Only you can change these settings. The assistant has no way to read or modify them. API keys are encrypted for your Windows account (in Credential Manager when it has room), and are never shown to the AI or written to logs." />
 
                 <TextBlock Style="{StaticResource Section}" Text="AI provider" />
                 <StackPanel Orientation="Horizontal">

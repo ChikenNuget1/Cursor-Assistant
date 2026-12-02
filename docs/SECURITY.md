@@ -73,6 +73,10 @@ are honoured only for the current turn (with a per-turn cap on model calls).
 
 * API keys are entered only in the trusted settings window, stored in Windows Credential Manager
   (DPAPI, per user), read only by the model gateway, and never displayed back, logged, or audited.
+  If Credential Manager refuses new entries (other software, notably the Xbox app's `XblGrts` tokens,
+  can fill it until every write fails with Win32 error 8), the key is encrypted with DPAPI for the
+  same user and stored in `%LOCALAPPDATA%\CursorAssistant\secrets`, a self-protected root. The
+  protection is equivalent; the settings window says which store was used.
 * Provider, model, and voice settings are written only by the settings window. There is no tool or
   pipe message that reads or changes them. Changing the provider or model starts a new conversation.
 

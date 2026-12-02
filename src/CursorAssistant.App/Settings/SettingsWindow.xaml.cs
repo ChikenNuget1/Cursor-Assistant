@@ -137,7 +137,9 @@ public partial class SettingsWindow : Window
 
         _host.OnApiKeyChanged();
         RefreshKeyStatus();
-        StatusText.Text = "Key saved to Windows Credential Manager.";
+        StatusText.Text = _host.Secrets is FallbackSecretStore { LastWriteUsedFallback: true }
+            ? "Key saved, encrypted for your Windows account. Windows Credential Manager is full on this PC, so it's kept in the app's protected data folder instead."
+            : "Key saved to Windows Credential Manager.";
     }
 
     private void RemoveKey(string name)

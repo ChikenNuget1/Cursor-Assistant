@@ -47,7 +47,7 @@ internal sealed class AssistantRuntime : ISettingsHost, IAsyncDisposable
     private readonly Dispatcher _dispatcher;
     private readonly IAssistantPresenter _ui;
     private readonly AssistantSettingsStore _settingsStore;
-    private readonly WindowsCredentialStore _secrets = new();
+    private readonly FallbackSecretStore _secrets;
     private readonly HttpClient _apiHttp = new() { Timeout = TimeSpan.FromMinutes(5) };
     private readonly HttpClient _downloadHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
     private readonly string _modelPath;
@@ -82,6 +82,9 @@ internal sealed class AssistantRuntime : ISettingsHost, IAsyncDisposable
         _audit = audit;
         _dispatcher = dispatcher;
         _ui = ui;
+        _secrets = new FallbackSecretStore(
+            new WindowsCredentialStore(),
+            new ProtectedFileSecretStore(Path.Combine(locations.AppDataDirectory, "secrets")));
         _settingsStore = new AssistantSettingsStore(locations.AppDataDirectory);
         _settings = _settingsStore.Load();
         _modelPath = Path.Combine(locations.AppDataDirectory, "models", SpeechModels.Small.FileName);
