@@ -38,12 +38,15 @@ cannot change.
   fields, press keys, scroll, and focus, minimize, maximize, or move windows between monitors. It
   works through Windows accessibility, so your mouse and keyboard stay yours; its own cursor shows
   where it is acting. It can operate any app except blocked ones (terminals, the Start menu, system
-  and security tools, password managers), fullscreen games, and windows showing its own files. It
-  asks before every action, and the approval dialog names the real button in the real app. Anything labelled Delete,
-  Send, Pay, and the like always asks, even in Operator mode. If accessibility can't do it, it borrows
-  your mouse or keyboard only after you've been idle, and stops the moment you touch them.
+  and security tools, password managers), fullscreen games, and windows showing its own files. In
+  Co-pilot mode it asks before every action, and the approval dialog names the real button in the
+  real app. In **Operator mode it just acts**, except that anything labelled Delete, Send, Pay, and the
+  like still asks, and so does everything in apps that can run commands (File Explorer, code editors,
+  Office's macro editor). If accessibility can't do it, it borrows your mouse or keyboard only after
+  you've been idle, and stops the moment you touch them. The emergency stop halts it at any time.
 - **Opening apps** (Co-pilot mode and up): ask it to open anything in your Start menu by name, such as
-  Google Chrome, Discord, or a Steam game. It asks every time. It never opens terminals, command-line
+  Google Chrome, Discord, or a Steam game. It asks first in Co-pilot mode; in Operator mode it just
+  opens it. It never opens terminals, command-line
   programs, system and security tools, installers or uninstallers, or shortcuts to files and web
   links, and it never passes options to a program.
 
@@ -100,7 +103,8 @@ an approval request. `--settings` opens the settings window at start.
   audit-log verification, hide, and quit.
 - **Drag** the orb anywhere.
 - To let it operate an app, switch to **Co-pilot** mode and ask, for example: "In Notepad, type a
-  heading that says Shopping list." It reads the window, then asks you to approve each step.
+  heading that says Shopping list." It reads the window, then asks you to approve each step. Switch
+  to **Operator** to let it work without asking (it still asks before anything destructive).
 - **Tray icon**: left-click to show the companion; right-click to ask, open settings, change mode or
   privacy, stop/resume, or quit.
 - Requests you make, and any tool results in the conversation, are processed by the AI provider you

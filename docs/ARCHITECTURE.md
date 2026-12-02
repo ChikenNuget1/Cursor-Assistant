@@ -194,7 +194,7 @@ Mapping to the requested subsystems:
 |---|---|---|
 | Companion | Speak, show information, observe only when screen awareness is on | n/a |
 | Co-pilot | Plus single reversible actions (open URL, read files in scope) | Sensitive and destructive actions |
-| Operator | Plus multi-step autonomous tasks and destructive tools | Destructive actions always; sensitive unless the user's policy says otherwise |
+| Operator | Plus multi-step autonomous tasks and destructive tools | Destructive actions, and anything in apps that can run commands; sensitive actions run without asking unless the policy turns that off |
 
 The mode is held by `ModeController` in the broker. The only code path that changes it is the user
 clicking the tray or companion menu. The policy sets a ceiling, and an elevated process is clamped to
@@ -267,7 +267,7 @@ From Co-pilot mode the assistant can act in other applications ([ADR 0007](adr/0
 | `ui.press_keys` | Presses one allowlisted key or shortcut | Sensitive |
 | `ui.scroll` | Scrolls the window or a numbered area | Reversible |
 | `window.list` / `window.focus` / `window.arrange` | Lists, brings forward, minimizes, maximizes, restores, or moves windows between monitors | Read-only / reversible |
-| `app.launch` | Opens an installed application by its Start-menu name | Sensitive; always asks unless the name is on the policy's allowlist |
+| `app.launch` | Opens an installed application by its Start-menu name | Sensitive |
 
 `app.launch` never passes the model's text to Windows: the broker matches the name against the Start
 menu's application list and checks what the entry really runs (no terminals, command-line programs,

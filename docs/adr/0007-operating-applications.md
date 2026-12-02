@@ -1,6 +1,7 @@
 # ADR 0007: Operating applications through accessibility, borrowing input last
 
-- Status: Accepted (amended the same day: blocked list instead of allowlist, see below)
+- Status: Accepted (amended the same day: blocked list instead of allowlist, see below; approvals in
+  Operator mode superseded by [ADR 0009](0009-operator-mode-acts-without-asking.md))
 - Date: 2026-12-02
 
 ## Context

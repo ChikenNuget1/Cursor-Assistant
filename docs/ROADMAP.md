@@ -88,8 +88,8 @@ Not yet verified: a live conversation that uses the screen tools.
       or Pay (or replacing a document's text) raise the action to destructive
 - [x] Pointer and keyboard borrowing through `SendInput` only after the user is idle, only on the
       visible target, pointer restored, typing aborted the instant the user acts
-- [x] Any app that is not blocked or private can be operated, always with approval (an optional
-      `interactiveApplications` list restricts it and enables Operator auto-approval); windows
+- [x] Any app that is not blocked or private can be operated (an optional
+      `interactiveApplications` list restricts it); windows
       showing the assistant's own files and fullscreen games are never operated; broker windows never
       targetable; typed paths into protected folders refused; pausing screen awareness pauses
       operating apps too
@@ -100,14 +100,17 @@ Not yet verified: a live conversation that uses the screen tools.
       delay; gateway runs one request at a time (randomized layout dropped, see ADR 0007)
 - [x] Settings and preferences sealed with an HMAC key from the secret store; tampering detected
 - [x] Emergency stop cancels a pending approval and queued requests, and stops typing mid-string
-- [x] `app.launch` opens any Start-menu app by name, asking every time, except blocked or private
+- [x] Operator mode acts without asking, except destructive actions and apps that can run
+      commands (`alwaysAskApplications`); Co-pilot keeps asking
+      ([ADR 0009](adr/0009-operator-mode-acts-without-asking.md))
+- [x] `app.launch` opens any Start-menu app by name, except blocked or private
       apps, command-line programs, installers, and shortcuts to documents, scripts, links, or system
       folders (`launchInstalledApplications`, [ADR 0008](adr/0008-launching-installed-applications.md))
 
 **Milestone M4 (reached, pending a live API key):** verified end to end against real Calculator
 through the gateway (read, five approved clicks, display read back) with the opt-in test
-`InteractionEndToEndTests`, and Calculator opened from its Start-menu entry with the opt-in test in
-`LaunchApplicationTests`; every interaction tool is denied in Companion mode (unit tests). Not yet
+`InteractionEndToEndTests` (in Operator mode the same clicks run without a prompt), and Calculator
+opened from its Start-menu entry with the opt-in test in `LaunchApplicationTests`; every interaction tool is denied in Companion mode (unit tests). Not yet
 verified: the keyboard fallback in a real app, and "open Notepad and type a heading" in a live
 conversation.
 
