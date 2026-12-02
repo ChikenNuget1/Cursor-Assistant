@@ -21,6 +21,9 @@ internal sealed class UserPreferences
 
     public bool ShowAssistantCursor { get; set; } = true;
 
+    /// <summary>Whether the assistant cursor wanders, twirls and dozes on its own while idle.</summary>
+    public bool PlayfulCursor { get; set; } = true;
+
     public bool DimDuringFullscreen { get; set; } = true;
 
     public bool ScreenAwarenessEnabled { get; set; } = true;

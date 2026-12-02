@@ -6,7 +6,7 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ShowActivated="False"
         ResizeMode="NoResize" Focusable="False" IsHitTestVisible="False">
-    <!-- The hotspot (arrow tip) is at (14,14). -->
+    <!-- The hotspot (arrow tip) is at (14,14). Every transform pivots on it, so the tip never drifts. -->
     <Canvas>
         <Ellipse x:Name="Ripple" Width="28" Height="28" Canvas.Left="0" Canvas.Top="0"
                  StrokeThickness="2.5" Stroke="#FFC084FC" Opacity="0" RenderTransformOrigin="0.5,0.5">
@@ -14,22 +14,44 @@
                 <ScaleTransform x:Name="RippleScale" />
             </Ellipse.RenderTransform>
         </Ellipse>
-        <Path Canvas.Left="14" Canvas.Top="14"
-              Data="M 0,0 L 0,20 L 5.2,15.2 L 8.6,23 L 12,21.5 L 8.7,13.8 L 15.5,13.8 Z"
-              StrokeThickness="1.6" Stroke="White" StrokeLineJoin="Round">
-            <Path.Fill>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#FFA855F7" Offset="0" />
-                    <GradientStop Color="#FF7C3AED" Offset="1" />
-                </LinearGradientBrush>
-            </Path.Fill>
-            <Path.Effect>
-                <DropShadowEffect Color="#FF7C3AED" BlurRadius="10" ShadowDepth="0" Opacity="0.9" />
-            </Path.Effect>
-        </Path>
-        <Border Canvas.Left="29" Canvas.Top="32" CornerRadius="5" Background="#F07C3AED"
-                Padding="4,0,4,1" BorderBrush="#80FFFFFF" BorderThickness="1">
-            <TextBlock Text="AI" FontFamily="Segoe UI" FontSize="9" FontWeight="Bold" Foreground="White" />
-        </Border>
+        <Canvas x:Name="Body">
+            <Canvas.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="BreathScale" CenterX="14" CenterY="14" />
+                    <ScaleTransform x:Name="GestureScale" CenterX="14" CenterY="14" />
+                    <RotateTransform x:Name="PoseTilt" CenterX="14" CenterY="14" />
+                    <RotateTransform x:Name="GestureTilt" CenterX="14" CenterY="14" />
+                    <RotateTransform x:Name="LeanTilt" CenterX="14" CenterY="14" />
+                    <TranslateTransform x:Name="BodyShift" />
+                    <TranslateTransform x:Name="HopShift" />
+                </TransformGroup>
+            </Canvas.RenderTransform>
+            <Path Canvas.Left="14" Canvas.Top="14"
+                  Data="M 0,0 L 0,20 L 5.2,15.2 L 8.6,23 L 12,21.5 L 8.7,13.8 L 15.5,13.8 Z"
+                  StrokeThickness="1.6" Stroke="White" StrokeLineJoin="Round">
+                <Path.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop x:Name="ArrowLight" Color="#FFA855F7" Offset="0" />
+                        <GradientStop x:Name="ArrowDark" Color="#FF7C3AED" Offset="1" />
+                    </LinearGradientBrush>
+                </Path.Fill>
+                <Path.Effect>
+                    <DropShadowEffect x:Name="Glow" Color="#FF7C3AED" BlurRadius="10" ShadowDepth="0" Opacity="0.9" />
+                </Path.Effect>
+            </Path>
+            <Border Canvas.Left="29" Canvas.Top="32" CornerRadius="5"
+                    Padding="4,0,4,1" BorderBrush="#80FFFFFF" BorderThickness="1">
+                <Border.Background>
+                    <SolidColorBrush x:Name="TagFill" Color="#F07C3AED" />
+                </Border.Background>
+                <TextBlock Text="AI" FontFamily="Segoe UI" FontSize="9" FontWeight="Bold" Foreground="White" />
+            </Border>
+        </Canvas>
+        <TextBlock x:Name="Snooze" Text="z" Canvas.Left="33" Canvas.Top="4" Opacity="0"
+                   FontFamily="Segoe UI" FontSize="11" FontWeight="Bold" Foreground="#FFD8B4FE">
+            <TextBlock.RenderTransform>
+                <TranslateTransform x:Name="SnoozeShift" />
+            </TextBlock.RenderTransform>
+        </TextBlock>
     </Canvas>
 </Window>

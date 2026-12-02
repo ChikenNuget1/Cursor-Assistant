@@ -21,6 +21,7 @@ The first demonstrable version shows the whole concept end to end, thinly:
 - [x] Orb appearance with eight animated states and privacy badges; pluggable `ICompanionAppearance`
 - [x] Speech bubble that flips to the side with room
 - [x] Independent assistant cursor overlay with eased movement and click pulse
+- [x] Living cursor: always beside the orb, idle play (wander, twirl, hop, glance, doze) and reactions to each state
 - [x] Multi-monitor and mixed-DPI placement; re-clamp on display changes
 - [x] Foreground-window awareness (out-of-context WinEvent hook), fullscreen detection and dimming
 - [x] Tray icon; user-only mode switching; emergency stop hotkey (from protected policy) and resume
