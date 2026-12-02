@@ -67,7 +67,8 @@ The reasoning loop runs in `CursorAssistant.Agent.exe`, started by the broker wi
 The agent never receives API keys, settings, or the system prompt. It sends the conversation; the
 broker's model gateway adds the compiled-in system prompt, the tool list for the current mode, and the
 credentials. Messages are size-limited, unknown message types are rejected, and model and tool requests
-are honoured only for the current turn (with a per-turn cap on model calls).
+are honoured only for the current turn, with a hard cap of 50 model calls per turn. The agent pauses
+itself at 40 (about twenty steps of operating an app) and resumes when the user says "continue".
 
 ## Observing the screen
 

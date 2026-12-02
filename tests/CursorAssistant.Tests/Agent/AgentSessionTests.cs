@@ -181,6 +181,37 @@ public sealed class AgentSessionTests : IAsyncDisposable
         Assert.Contains(_session.History, m => m.Role == ChatRole.Tool && m.ToolCallId == "c1" && m.IsError);
     }
 
+    [Fact]
+    public async Task A_long_task_pauses_at_the_step_limit_and_continues_where_it_left_off()
+    {
+        await NextOf<AgentReady>();
+        await Send(new UserTurn("t1", "do a long task", "voice"));
+
+        for (int step = 1; step <= AgentSession.MaxModelCallsPerTurn; step++)
+        {
+            ModelCall call = await NextOf<ModelCall>();
+            await Send(new ModelStreamCompleted(call.RequestId, Assistant(string.Empty, new ToolCall($"c{step}", "screen.read_window", "{}")), StopReasons.ToolUse));
+            ToolCallRequest request = await NextOf<ToolCallRequest>();
+            await Send(new ToolOutcome(request.CallId, ActionStatus.Succeeded, "Read the window.", null));
+        }
+
+        Assert.Equal(AgentSession.PauseMessage, (await NextOf<SpeakText>(s => s.Final)).Text);
+        Assert.Equal(("t1", "step_limit"), Tuple(await NextOf<TurnFinished>()));
+
+        await Send(new UserTurn("t2", "continue", "voice"));
+        ModelCall resumed = await NextOf<ModelCall>();
+        Assert.Equal("continue", resumed.Messages[^1].Text);
+        Assert.Equal(AgentSession.MaxModelCallsPerTurn, resumed.Messages.Count(m => m.Role == ChatRole.Tool && !m.IsError));
+    }
+
+    [Fact]
+    public void The_broker_cap_sits_above_the_agents_own_limit()
+    {
+        // The agent pauses politely first; the broker's cap only stops an agent that ignores its limit.
+        Assert.True(CursorAssistant.Broker.AgentHost.MaxModelCallsPerTurn > AgentSession.MaxModelCallsPerTurn);
+        Assert.True(AgentSession.MaxModelCallsPerTurn >= 30, "Operating an app takes two AI requests per step; keep room for real tasks.");
+    }
+
     [Theory]
     [InlineData("""{"a":"x","n":3,"b":true,"z":null}""", true)]
     [InlineData("", true)]
