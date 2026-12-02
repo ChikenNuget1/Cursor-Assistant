@@ -77,7 +77,7 @@ public sealed class ActionGatewayTests : IDisposable
 
         Assert.Equal(ActionStatus.Succeeded, result.Status);
         ConfirmationRequest prompt = Assert.Single(_confirmation.Requests);
-        Assert.Equal("Launch notepad", prompt.Summary);
+        Assert.Equal("Open notepad", prompt.Summary);
         Assert.Equal("User asked for it", prompt.Rationale);
         Assert.Single(_launch.Calls);
     }

@@ -36,9 +36,10 @@ public static class DefaultPolicy
     ];
 
     /// <summary>
-    /// Programs that are never launched or operated: shells and consoles, script hosts, the Start menu
-    /// and search (which can start anything), system configuration and security tools, process
-    /// managers, and remote-control clients. Removable only by an administrator's policy.
+    /// Programs that are never launched or operated: shells and consoles, script hosts, interpreters
+    /// and automation tools, launchers that can start anything (the Start menu, search, Command Palette,
+    /// PowerToys Run), system configuration and security tools, process managers, and remote-control
+    /// clients. Removable only by an administrator's policy.
     /// </summary>
     public static IReadOnlyList<string> BlockedApplications { get; } =
     [
@@ -49,7 +50,9 @@ public static class DefaultPolicy
         "sechealthui", "useraccountcontrolsettings", "systempropertiesadvanced",
         "systempropertiescomputername", "systempropertiesprotection", "systempropertiesremote",
         "systempropertiesperformance", "searchhost", "searchapp", "startmenuexperiencehost",
-        "mstsc", "msra", "quickassist",
+        "mstsc", "msra", "quickassist", "python", "pythonw", "py", "pyw", "node",
+        "microsoft.cmdpal.ui", "powertoys.powerlauncher", "pad.console.host", "msys2", "mingw32",
+        "mingw64", "ucrt64", "clang32", "clang64", "clangarm64",
     ];
 
     public static PolicyDocument Create()
@@ -96,6 +99,7 @@ public static class DefaultPolicy
                 ["calculator"] = "calc.exe",
                 ["paint"] = "mspaint.exe",
             },
+            LaunchInstalledApplications = true,
             BlockedApplications = [.. BlockedApplications],
             PrivateApplications = [.. PrivateApplications],
             InteractiveApplications = [],

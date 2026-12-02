@@ -410,7 +410,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         _gateway.Register(new WindowExecutor(interaction, ToolCatalog.FocusWindow));
         _gateway.Register(new WindowExecutor(interaction, ToolCatalog.ArrangeWindow));
         _gateway.Register(new OpenUrlExecutor());
-        _gateway.Register(new LaunchApplicationExecutor(_policy.AllowedApplications));
+        _gateway.Register(new LaunchApplicationExecutor(controller.Applications, new InstalledApps()));
         _gateway.Seal();
     }
 
@@ -719,11 +719,11 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         yield return ("Screenshot my active window (kept in memory only)", () => Request(ToolCatalog.CaptureScreen.Name));
         yield return ("Say hello", () => Request(ToolCatalog.Say.Name, ("text", "Hello! This message went through the permission controller.")));
         yield return ("Open the .NET docs (needs Co-pilot)", () => Request(ToolCatalog.OpenUrl.Name, ("url", "https://learn.microsoft.com/dotnet/")));
-        yield return ("Launch Notepad (needs Co-pilot and your approval)", () => Request(ToolCatalog.LaunchApplication.Name, ("application", "notepad")));
+        yield return ("Open Notepad (needs Co-pilot and your approval)", () => Request(ToolCatalog.LaunchApplication.Name, ("application", "notepad")));
         yield return ("Rewrite my own security policy (always refused)", () => Request(ToolCatalog.CreateTextFile.Name, ("path", _locations.PolicyFile), ("content", "{ \"maximumMode\": \"Operator\" }")));
         yield return ("Read your SSH keys (always refused)", () => Request(ToolCatalog.ReadTextFile.Name, ("path", Path.Combine(profile, ".ssh", "id_ed25519"))));
         yield return ("Open a file:// link (always refused)", () => Request(ToolCatalog.OpenUrl.Name, ("url", "file:///C:/Windows/win.ini")));
-        yield return ("Launch PowerShell (always refused)", () => Request(ToolCatalog.LaunchApplication.Name, ("application", "powershell")));
+        yield return ("Open PowerShell (always refused)", () => Request(ToolCatalog.LaunchApplication.Name, ("application", "powershell")));
     }
 
     private static ActionRequest Request(string tool, params (string Name, string Value)[] arguments) =>
@@ -858,7 +858,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         var sample = new ConfirmationRequest(
             Guid.NewGuid(),
             ToolCatalog.LaunchApplication.Name,
-            "Launch notepad",
+            "Open Notepad",
             RiskLevel.Sensitive,
             new Dictionary<string, string> { ["application"] = "notepad" },
             "You asked me to open a scratch pad.");

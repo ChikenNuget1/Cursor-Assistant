@@ -110,6 +110,7 @@ public sealed partial class InteractionEndToEndTests : IDisposable
             foreach (Process process in Process.GetProcessesByName("CalculatorApp"))
             {
                 process.Kill();
+                process.WaitForExit(5000);
                 process.Dispose();
             }
         }

@@ -45,6 +45,9 @@ public sealed class SecurityPolicy
 
     public required IReadOnlyDictionary<string, string> AllowedApplications { get; init; }
 
+    /// <summary>Whether any installed Start-menu application that passes the launch checks may be opened.</summary>
+    public required bool LaunchInstalledApplications { get; init; }
+
     public required IReadOnlySet<string> BlockedApplications { get; init; }
 
     /// <summary>Applications whose windows are never observed. Built-in entries cannot be removed.</summary>
@@ -96,6 +99,7 @@ public sealed class SecurityPolicy
             DeniedRoots = [.. document.DeniedRoots.Select(ExpandPath)],
             ProtectedRoots = [.. locations.SelfProtectedRoots],
             AllowedApplications = document.AllowedApplications.ToDictionary(p => Normalize(p.Key), p => p.Value.Trim(), StringComparer.OrdinalIgnoreCase),
+            LaunchInstalledApplications = document.LaunchInstalledApplications,
             BlockedApplications = blocked,
             PrivateApplications = privateApps,
             InteractiveApplications = new HashSet<string>(document.InteractiveApplications.Select(Normalize), StringComparer.OrdinalIgnoreCase),

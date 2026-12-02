@@ -60,7 +60,12 @@ public sealed class PermissionController
         Policy = policy;
         Paths = new PathGuard(resolver, policy.ReadRoots, policy.WriteRoots, policy.DeniedRoots, policy.ProtectedRoots);
         Urls = new UrlGuard(policy.AllowedUrlSchemes, policy.AllowPrivateNetworkUrls);
-        Applications = new ApplicationGuard(policy.AllowedApplications, policy.BlockedApplications, policy.PrivateApplications, policy.InteractiveApplications);
+        Applications = new ApplicationGuard(
+            policy.AllowedApplications,
+            policy.BlockedApplications,
+            policy.PrivateApplications,
+            policy.InteractiveApplications,
+            policy.LaunchInstalledApplications);
     }
 
     public SecurityPolicy Policy { get; }
