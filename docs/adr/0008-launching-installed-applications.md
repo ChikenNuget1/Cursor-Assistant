@@ -1,6 +1,6 @@
 # ADR 0008: Launching installed applications by Start-menu name
 
-- Status: Accepted
+- Status: Accepted (asking in Operator mode superseded by [ADR 0009](0009-operator-mode-acts-without-asking.md))
 - Date: 2026-12-02
 
 ## Context

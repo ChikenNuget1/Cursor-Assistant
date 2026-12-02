@@ -1,6 +1,7 @@
 using CursorAssistant.Core;
 using CursorAssistant.Core.Actions;
 using CursorAssistant.Security;
+using CursorAssistant.Security.Policy;
 using CursorAssistant.Tests.TestSupport;
 using static CursorAssistant.Tests.TestSupport.TestEnvironment;
 
@@ -62,14 +63,23 @@ public sealed class PermissionControllerTests : IDisposable
     }
 
     [Fact]
-    public void Sensitive_actions_need_confirmation_in_operator_unless_the_policy_auto_approves()
+    public void Operator_mode_runs_sensitive_actions_without_asking_unless_the_policy_turns_that_off()
     {
         Func<ActionRequest> launch = () => Request("app.launch", ("application", "notepad"));
 
-        Assert.Equal(DecisionOutcome.RequiresConfirmation, _env.CreateController().Evaluate(launch(), Operator).Outcome);
+        Assert.Equal(DecisionOutcome.Allowed, _env.CreateController().Evaluate(launch(), Operator).Outcome);
+        Assert.Equal(DecisionOutcome.RequiresConfirmation, _env.CreateController().Evaluate(launch(), CoPilot).Outcome);
         Assert.Equal(
-            DecisionOutcome.Allowed,
-            _env.CreateController(doc => doc.AutoApproveSensitiveInOperatorMode = true).Evaluate(launch(), Operator).Outcome);
+            DecisionOutcome.RequiresConfirmation,
+            _env.CreateController(doc => doc.AutoApproveSensitiveInOperatorMode = false).Evaluate(launch(), Operator).Outcome);
+    }
+
+    [Fact]
+    public void Safe_mode_never_auto_approves()
+    {
+        SecurityPolicy policy = SecurityPolicy.Build(_env.CreateDocument(), _env.Locations, PolicySource.SafeMode, ["untrusted"]);
+
+        Assert.False(policy.AutoApproveSensitiveInOperatorMode);
     }
 
     [Fact]

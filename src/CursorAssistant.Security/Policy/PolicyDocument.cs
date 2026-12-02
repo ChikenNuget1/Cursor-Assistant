@@ -46,10 +46,16 @@ public sealed class PolicyDocument
     public List<string> PrivateApplications { get; set; } = [];
 
     /// <summary>
-    /// Empty: the assistant may operate any application that is not blocked or private, asking every
-    /// time. Listed: only these, and Operator mode may skip approvals for them if the policy allows.
+    /// Empty: the assistant may operate any application that is not blocked or private. Listed: only
+    /// these.
     /// </summary>
     public List<string> InteractiveApplications { get; set; } = [];
+
+    /// <summary>
+    /// Applications that can run commands (File Explorer's address bar, code editors' terminals).
+    /// Every action in them asks, even when Operator mode skips approvals elsewhere.
+    /// </summary>
+    public List<string> AlwaysAskApplications { get; set; } = [];
 
     /// <summary>Whether the assistant may briefly borrow the mouse when an element has no accessible action.</summary>
     public bool AllowPointerFallback { get; set; } = true;

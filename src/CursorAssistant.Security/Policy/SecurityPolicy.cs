@@ -56,6 +56,9 @@ public sealed class SecurityPolicy
     /// <summary>If not empty, the only applications the assistant may operate (click, type, press keys).</summary>
     public required IReadOnlySet<string> InteractiveApplications { get; init; }
 
+    /// <summary>Applications where every action asks, even in Operator mode.</summary>
+    public required IReadOnlySet<string> AlwaysAskApplications { get; init; }
+
     public required bool AllowPointerFallback { get; init; }
 
     public required IReadOnlySet<string> AllowedUrlSchemes { get; init; }
@@ -103,12 +106,13 @@ public sealed class SecurityPolicy
             BlockedApplications = blocked,
             PrivateApplications = privateApps,
             InteractiveApplications = new HashSet<string>(document.InteractiveApplications.Select(Normalize), StringComparer.OrdinalIgnoreCase),
+            AlwaysAskApplications = new HashSet<string>(document.AlwaysAskApplications.Select(Normalize), StringComparer.OrdinalIgnoreCase),
             AllowPointerFallback = document.AllowPointerFallback,
             AllowedUrlSchemes = new HashSet<string>(
                 document.AllowedUrlSchemes.Where(s => s.Equals("http", StringComparison.OrdinalIgnoreCase) || s.Equals("https", StringComparison.OrdinalIgnoreCase)),
                 StringComparer.OrdinalIgnoreCase),
             AllowPrivateNetworkUrls = document.AllowPrivateNetworkUrls,
-            AutoApproveSensitiveInOperatorMode = document.AutoApproveSensitiveInOperatorMode,
+            AutoApproveSensitiveInOperatorMode = source != PolicySource.SafeMode && document.AutoApproveSensitiveInOperatorMode,
             EmergencyStopHotkey = hotkey!,
             Warnings = warnings,
         };

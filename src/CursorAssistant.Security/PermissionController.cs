@@ -65,7 +65,8 @@ public sealed class PermissionController
             policy.BlockedApplications,
             policy.PrivateApplications,
             policy.InteractiveApplications,
-            policy.LaunchInstalledApplications);
+            policy.LaunchInstalledApplications,
+            policy.AlwaysAskApplications);
     }
 
     public SecurityPolicy Policy { get; }

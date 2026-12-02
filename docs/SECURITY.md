@@ -88,12 +88,18 @@ are honoured only for the current turn (with a per-turn cap on model calls).
 From Co-pilot mode the assistant can click, type, press keys, scroll, and arrange windows
 ([ADR 0007](adr/0007-operating-applications.md)). Every application it can drive is a capability, so:
 
-* **Any app except blocked ones, and it asks.** Clicking, typing, and keys work in any application
-  that is not on `blockedApplications` (shells and consoles, the Start menu and search, system and
-  security tools, process managers, remote-control clients) or private. Every such action asks for
-  approval: Operator mode's auto-approval applies only to applications an administrator lists in
-  `interactiveApplications`, and listing any there restricts operation to just those. Scrolling and
-  window management work in any non-private window. Pausing screen awareness pauses all of it.
+* **Any app except blocked ones.** Clicking, typing, and keys work in any application that is not on
+  `blockedApplications` (shells and consoles, interpreters, the Start menu and search, system and
+  security tools including SmartScreen, process managers, remote-control clients) or private. Listing
+  applications in `interactiveApplications` restricts operation to just those. Scrolling and window
+  management work in any non-private window. Pausing screen awareness pauses all of it.
+* **Co-pilot asks; Operator acts** ([ADR 0009](adr/0009-operator-mode-acts-without-asking.md)). In
+  Co-pilot mode every click, keystroke, piece of typed text, and launch asks. In Operator mode
+  (`autoApproveSensitiveInOperatorMode`, on in the built-in defaults) they happen without asking,
+  except: destructive actions (below) always ask, and every action in an application that can run
+  commands asks (`alwaysAskApplications`: File Explorer, whose address bar runs programs, code editors
+  and IDEs with built-in terminals; and Office's macro editor window). Only the user can switch to
+  Operator mode, and the emergency stop works throughout.
 * **Its own files stay out of reach.** A window whose title shows the assistant's own folders or
   files (its source, install, data, or policy folder, its settings, seal, key, or audit files) or a
   protected location (`.ssh`, browser profiles, the Startup folder, ...) is never operated. Destructive
@@ -137,8 +143,8 @@ From Co-pilot mode the assistant can click, type, press keys, scroll, and arrang
   * Steam games (`steam://rungameid/<number>` only) and File Explorer may open;
   * shortcuts to documents, scripts, management consoles, web links, and system folders (Run,
     Control Panel) are refused.
-* **It always asks.** Opening a Start-menu app asks in every mode, and the dialog names the app as
-  the Start menu shows it. The entry is checked again right before it starts, and it starts through
+* **Approval follows the mode.** Opening a Start-menu app asks in Co-pilot mode, naming the app as
+  the Start menu shows it, and happens without asking in Operator mode. The entry is checked again right before it starts, and it starts through
   its Start-menu entry (`shell:AppsFolder\<id>`), so the only arguments are the ones the installed
   shortcut already has.
 * Programs that need administrator rights show Windows' own UAC prompt, on the secure desktop, which
@@ -199,14 +205,19 @@ and URL schemes other than http and https are never allowed.
 * **GUI equivalence:** any app the agent may drive is a capability, and by default it may drive
   most of them. A file manager can delete or move files without passing through `PathGuard`; an IDE's
   built-in terminal, File Explorer's address bar, or an Office macro editor can run commands. The
-  controls are: the approval dialog for every click, keystroke, and piece of typed text (it shows the
-  exact text and the window), the blocked list, the protected-window and protected-item checks,
-  destructive escalation, and the OS ACL boundary of the installed layout. The window checks work from
-  titles and names, so they are a strong heuristic, not a guarantee: the hard guarantee for the
-  assistant's own files is still the installed layout. The assistant can also open most installed
-  applications (asking each time), so the same applies to apps it starts. An administrator who wants
-  a tighter boundary lists the allowed applications in `interactiveApplications` and sets
-  `launchInstalledApplications` to false.
+  controls are: the approval dialog (every action in Co-pilot mode; in Operator mode destructive
+  actions and every action in apps that can run commands), the blocked list, the protected-window and
+  protected-item checks, destructive escalation, and the OS ACL boundary of the installed layout. The
+  window checks work from titles and names, so they are a strong heuristic, not a guarantee: the hard
+  guarantee for the assistant's own files is still the installed layout.
+* **Operator mode without approvals:** in Operator mode a model misled by something it reads (a web
+  page, an email, a document) can click, type, and open apps without the user seeing each step first.
+  Destructive detection works from control labels, so an action whose label doesn't say what it does
+  (for example select-all then Backspace in a document, or opening a downloaded file from a browser)
+  can slip through, and apps that run code but aren't on `alwaysAskApplications` don't ask. Co-pilot
+  mode keeps every approval. An administrator who wants Operator mode to keep asking sets
+  `autoApproveSensitiveInOperatorMode` to false; one who wants a tighter boundary lists the allowed
+  applications in `interactiveApplications` and sets `launchInstalledApplications` to false.
 * **Hard links:** a hard link to a protected file inside an allowed directory cannot be detected from
   its path. File executors (Phase 6) will refuse to write files whose link count is above one and
   will re-verify the final path from the opened handle.

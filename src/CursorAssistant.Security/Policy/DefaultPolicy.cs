@@ -52,7 +52,20 @@ public static class DefaultPolicy
         "systempropertiesperformance", "searchhost", "searchapp", "startmenuexperiencehost",
         "mstsc", "msra", "quickassist", "python", "pythonw", "py", "pyw", "node",
         "microsoft.cmdpal.ui", "powertoys.powerlauncher", "pad.console.host", "msys2", "mingw32",
-        "mingw64", "ucrt64", "clang32", "clang64", "clangarm64",
+        "mingw64", "ucrt64", "clang32", "clang64", "clangarm64", "smartscreen",
+    ];
+
+    /// <summary>
+    /// Applications that can run commands: File Explorer (its address bar and the Run box run
+    /// programs) and code editors and IDEs with built-in terminals or run commands. Every action in
+    /// them asks, even in Operator mode. Removable only by an administrator's policy.
+    /// </summary>
+    public static IReadOnlyList<string> AlwaysAskApplications { get; } =
+    [
+        "explorer", "code", "code - insiders", "cursor", "windsurf", "devenv", "idea", "idea64",
+        "pycharm", "pycharm64", "rider64", "webstorm64", "clion64", "goland64", "phpstorm64",
+        "rubymine64", "datagrip64", "rustrover64", "studio64", "fleet", "zed", "sublime_text",
+        "notepad++",
     ];
 
     public static PolicyDocument Create()
@@ -103,10 +116,11 @@ public static class DefaultPolicy
             BlockedApplications = [.. BlockedApplications],
             PrivateApplications = [.. PrivateApplications],
             InteractiveApplications = [],
+            AlwaysAskApplications = [.. AlwaysAskApplications],
             AllowPointerFallback = true,
             AllowedUrlSchemes = ["https", "http"],
             AllowPrivateNetworkUrls = false,
-            AutoApproveSensitiveInOperatorMode = false,
+            AutoApproveSensitiveInOperatorMode = true,
             EmergencyStopHotkey = EmergencyStopHotkey,
         };
     }

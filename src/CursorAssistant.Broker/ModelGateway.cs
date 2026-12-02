@@ -83,7 +83,7 @@ public sealed class ModelGateway : IModelGateway
         {
             OperatingMode.Companion => "You may talk and show information. Actions on the computer need Co-pilot mode.",
             OperatingMode.CoPilot => "You may take single actions the user asks for; some need their approval.",
-            _ => "You may carry out multi-step tasks; destructive actions always need the user's approval.",
+            _ => "You may carry out multi-step tasks. Most actions happen without the user's approval, so do only what they asked; destructive actions and apps that can run commands still need their approval.",
         };
 
         return $"""

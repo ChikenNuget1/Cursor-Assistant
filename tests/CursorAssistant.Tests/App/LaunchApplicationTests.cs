@@ -22,6 +22,7 @@ public sealed class LaunchApplicationTests : IDisposable
 {
     private readonly TestEnvironment _env = new();
     private readonly RecordingPrompt _prompt = new();
+    private readonly ModeController _modes = new(OperatingMode.Operator, OperatingMode.CoPilot, processIsElevated: false);
     private readonly ActionGateway _gateway;
     private readonly ApplicationGuard _guard;
 
@@ -30,9 +31,8 @@ public sealed class LaunchApplicationTests : IDisposable
         // No allowlist: every name goes through the Start menu.
         PermissionController controller = _env.CreateController(doc => doc.AllowedApplications.Clear());
         _guard = controller.Applications;
-        var modes = new ModeController(OperatingMode.Operator, OperatingMode.Operator, processIsElevated: false);
         var audit = new AuditLog(Path.Combine(_env.Locations.AuditDirectory, "audit.jsonl"));
-        _gateway = new ActionGateway(controller, modes, new EmergencyStop(), _prompt, audit, () => true);
+        _gateway = new ActionGateway(controller, _modes, new EmergencyStop(), _prompt, audit, () => true);
         _gateway.Register(new LaunchApplicationExecutor(_guard, new InstalledApps()));
         _gateway.Seal();
     }
@@ -91,7 +91,7 @@ public sealed class LaunchApplicationTests : IDisposable
     }
 
     [Fact]
-    public async Task Declining_the_approval_opens_nothing()
+    public async Task Co_pilot_asks_and_declining_opens_nothing()
     {
         _prompt.Approve = false;
         int before = Process.GetProcessesByName("CalculatorApp").Length;
@@ -106,19 +106,16 @@ public sealed class LaunchApplicationTests : IDisposable
     }
 
     [EndToEndFact]
-    public async Task Opens_an_installed_app_from_the_start_menu_after_approval()
+    public async Task Operator_mode_opens_an_installed_app_from_the_start_menu_without_asking()
     {
         Assert.True(Process.GetProcessesByName("CalculatorApp").Length == 0, "Close Calculator before running this test; it must not touch your own window.");
+        _modes.SetByUser(OperatingMode.Operator);
         try
         {
             ActionResult result = await _gateway.RequestAsync(Request("app.launch", ("application", "calculator")));
 
             Assert.True(result.Status == ActionStatus.Succeeded, $"{result.Status} {result.Message}");
-            ConfirmationRequest asked = Assert.Single(_prompt.Requests);
-            Assert.Equal("Open Calculator", asked.Summary);
-            Assert.Equal(RiskLevel.Sensitive, asked.Risk);
-
-            // Operator mode with auto-approval off still asked; the window appears from the Start-menu entry.
+            Assert.Empty(_prompt.Requests);
             Assert.True(await WaitForWindowAsync("CalculatorApp"), "Calculator did not open.");
         }
         finally

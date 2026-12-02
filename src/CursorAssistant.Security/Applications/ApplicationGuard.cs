@@ -30,6 +30,7 @@ public sealed partial class ApplicationGuard
     private readonly IReadOnlySet<string> _blocked;
     private readonly IReadOnlySet<string> _private;
     private readonly IReadOnlySet<string> _interactive;
+    private readonly IReadOnlySet<string> _alwaysAsk;
     private readonly bool _launchInstalled;
 
     public ApplicationGuard(
@@ -37,13 +38,15 @@ public sealed partial class ApplicationGuard
         IReadOnlySet<string> blocked,
         IReadOnlySet<string>? privateApplications = null,
         IReadOnlySet<string>? interactiveApplications = null,
-        bool launchInstalledApplications = false)
+        bool launchInstalledApplications = false,
+        IReadOnlySet<string>? alwaysAskApplications = null)
     {
         _allowed = allowed;
         _blocked = blocked;
         _private = privateApplications ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         _interactive = interactiveApplications ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         _launchInstalled = launchInstalledApplications;
+        _alwaysAsk = alwaysAskApplications ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Whether names that aren't on the allowlist may be looked up among the installed applications.</summary>
@@ -76,10 +79,10 @@ public sealed partial class ApplicationGuard
     }
 
     /// <summary>
-    /// True only for applications the policy lists by name. Only those may have approvals skipped in
-    /// Operator mode; operating any other application always asks.
+    /// Applications that can run commands (File Explorer's address bar, code editors' terminals).
+    /// Every action in them asks, even in Operator mode.
     /// </summary>
-    public bool IsExplicitlyInteractive(string processName) => _interactive.Contains(ExecutableStem(processName));
+    public bool MustAlwaysAsk(string processName) => _alwaysAsk.Contains(ExecutableStem(processName));
 
     /// <summary>
     /// Whether the assistant must never observe a window of this process: no screenshots, no
