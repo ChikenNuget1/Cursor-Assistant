@@ -55,7 +55,7 @@ Supporting choices, made when each phase needs them rather than up front:
 | Push-to-talk | Raw Input (`RIDEV_INPUTSINK`) for key down/up while another app has focus | 2 |
 | Speech-to-text / TTS | `ISpeechToText` / `ITextToSpeech` abstractions; Windows built-in engines first, cloud or local Whisper behind the same interface | 2 |
 | AI model | `IChatModel` provider abstraction; first provider is the Anthropic Messages API (official C# SDK), manual tool loop so every tool call passes the local permission controller | 2 |
-| Browser research | WebView2 research panel (non-activating, on a chosen monitor) + Playwright/CDP for structured extraction | 5 |
+| Browser research | Search and page reading through the Tavily API (pages fetched on Tavily's servers, never from this PC); numbered, graded sources; a non-activating WebView2 research panel on another monitor ([ADR 0011](adr/0011-web-research.md)) | 5 |
 | Persistence | JSON files for preferences now; SQLite for memory and task history | 7 |
 | Secrets | Windows Credential Manager (DPAPI-backed), never in files or model-visible logs | 2 |
 
@@ -153,7 +153,9 @@ src/
                               local voice commands, verified model download.
   CursorAssistant.Vision      Screen capture, downscaling and blank-frame analysis, UI Automation
                               window reading. Loaded only by the broker.
-  CursorAssistant.Research    (Phase 5) Search, page extraction, source grading, research panel.
+  CursorAssistant.Research    Search and page-reading abstractions, the Tavily client, source
+                              grading, and the per-conversation research session (numbered
+                              sources, page cache). The research panel itself is in App.
 tests/
   CursorAssistant.Tests       Unit tests; security code is the priority.
 ```
@@ -166,7 +168,7 @@ Mapping to the requested subsystems:
 | Voice subsystem | `Voice` (Phase 2), hosted by the broker so microphone state is always visible |
 | AI agent and orchestrator | `Agent` (Phase 2) behind `IActionGateway` and the model gateway |
 | Computer interaction | Executors in `App/Tools` (Phase 4 adds UIA and input executors) |
-| Browser and research | `Research` (Phase 5) |
+| Browser and research | `Research` (search, reading, grading, session); `App/Research` (panel) and `App/Executors/ResearchExecutors.cs` |
 | Integration layer | Executors registered with `ActionGateway`; each declares its tool in `ToolCatalog` |
 | Memory and context | Phase 7, owned by the broker, reviewable and erasable by the user |
 | Permission and security controller | `Security`, independent of all of the above |
@@ -332,8 +334,11 @@ ignore it) and will not be used as a primary strategy.
 
 ### 7.3 Focus stealing
 Launching the default browser activates it, which would pull a gamer out of the game. The research
-panel is therefore the assistant's own non-activating WebView2 window placed on a configured
-secondary monitor. "Open in my browser" remains available as an explicit request.
+panel is therefore the assistant's own non-activating WebView2 window (`WS_EX_NOACTIVATE`, shown
+without activation), placed on the monitor chosen in settings or else one the user isn't working on.
+A live test samples the foreground window while the panel opens and loads pages and fails if any
+window of the app or of WebView2 comes to the front. "Open in my browser" remains available as the
+user's own click.
 
 ### 7.4 UI Automation coverage
 Games, custom-drawn UIs, and some Electron apps expose little or no accessibility tree. The fallback

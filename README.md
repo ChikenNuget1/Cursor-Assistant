@@ -4,11 +4,12 @@ A Windows desktop companion: a small animated character that lives on your deskt
 understands what is on screen, and can operate the computer for you, within limits you set and it
 cannot change.
 
-> **Status: Phase 4 of 8.** Phase 1 delivered the desktop companion, assistant cursor, window
+> **Status: Phase 5 of 8.** Phase 1 delivered the desktop companion, assistant cursor, window
 > awareness, emergency stop, and the permission/security layer. Phase 2 added conversation: push-to-talk
 > voice with local speech recognition, spoken replies, typed questions, and DeepSeek or Anthropic
 > Claude in a sandboxed agent process. Phase 3 added screen awareness. Phase 4 lets the assistant
-> open and operate apps: press buttons, type, scroll, and arrange windows, asking you first.
+> open and operate apps: press buttons, type, scroll, and arrange windows, asking you first. Phase 5
+> adds web research, with graded sources shown on your other monitor without leaving your game.
 > See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Getting started
@@ -19,6 +20,8 @@ cannot change.
 3. In Settings, under **Speech recognition**, download the speech model (488 MB, verified by checksum).
 4. Hold **Right Ctrl** and talk, or click the orb and type. Press the key again or say "stop" to
    interrupt.
+5. Optional, for web research: in Settings, under **Web research**, save a Tavily API key (free at
+   app.tavily.com) and choose where the research panel appears.
 
 ## What works today
 
@@ -45,6 +48,14 @@ cannot change.
   like still asks, and so does everything in apps that can run commands (File Explorer, code editors,
   Office's macro editor). If accessibility can't do it, it borrows your mouse or keyboard only after
   you've been idle, stops the moment you touch them, and puts your window back in front. The emergency stop halts it at any time.
+- **Web research** (any mode): ask something that needs the web, such as "what's the recommended
+  build for this character?", and the assistant looks at your screen if needed, searches, reads the
+  best sources, and answers in a sentence or two. The sources appear in a research panel on your
+  other monitor (or the one you choose) that never takes focus, so your game keeps the keyboard. Each
+  source is graded Official, Reputable, Community, or Unverified and flagged if it may be outdated,
+  and the panel previews pages in a private view with no sign-ins, downloads, or pop-ups. Follow-up
+  questions reuse the same sources. Searching and page reading go through Tavily; pages are fetched
+  on Tavily's servers, never from your PC.
 - **Opening apps** (Co-pilot mode and up): ask it to open anything in your Start menu by name, such as
   Google Chrome, Discord, or a Steam game. It asks first in Co-pilot mode; in Operator mode it just
   opens it. It never opens terminals, command-line
@@ -74,6 +85,8 @@ cannot change.
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) (pinned by `global.json`)
 - A DeepSeek or Anthropic API key for conversation
 - A microphone for voice; a Vulkan-capable GPU makes speech recognition faster but is optional
+- Optional: a Tavily API key for web research, and the Microsoft Edge WebView2 Runtime (part of
+  Windows 11) for page previews
 
 ## Build, test, run
 
@@ -99,7 +112,8 @@ an approval request. `--settings` opens the settings window at start.
 ## Using it
 
 - **Hold Right Ctrl** (configurable) and talk; release to send. **Left-click** the orb to type.
-- **Right-click the orb** for the menu: ask, interrupt, new conversation, settings, mode, screen
+- **Right-click the orb** for the menu: ask, interrupt, new conversation, show or close the last
+  research, settings, mode, screen
   awareness, assistant cursor, a *Test the permission controller* submenu, previews, emergency stop,
   audit-log verification, hide, and quit.
 - **Drag** the orb anywhere.
@@ -109,7 +123,7 @@ an approval request. `--settings` opens the settings window at start.
 - **Tray icon**: left-click to show the companion; right-click to ask, open settings, change mode or
   privacy, stop/resume, or quit.
 - Requests you make, and any tool results in the conversation, are processed by the AI provider you
-  select in Settings.
+  select in Settings. Web searches and the pages the assistant reads are processed by Tavily.
 - The *Test the permission controller* submenu sends real requests through the gateway, exactly as the
   AI will: some succeed, some need Co-pilot mode, *Open Notepad* asks for your approval, and attempts
   to rewrite the assistant's own policy, read SSH keys, open `file://` links, or start PowerShell are
@@ -131,6 +145,7 @@ src/CursorAssistant.Broker     Sandboxed agent hosting and the model gateway (sy
 src/CursorAssistant.Agent      The sandboxed agent process (conversation and tool loop)
 src/CursorAssistant.Voice      Microphone capture, local Whisper STT, Windows TTS, model download
 src/CursorAssistant.Vision     Screen capture, blank-frame detection, UI Automation reading and actions
+src/CursorAssistant.Research   Web search and page reading (Tavily), source grading, research session
 src/CursorAssistant.App        WPF broker: companion, bubble, cursor, tray, settings, ask box, executors
 tests/CursorAssistant.Tests    Unit and integration tests
 docs/                          Architecture, security model, roadmap, ADRs, policy sample

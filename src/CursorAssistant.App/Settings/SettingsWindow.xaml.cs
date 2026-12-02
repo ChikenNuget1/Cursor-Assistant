@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using CursorAssistant.App.Platform;
 using CursorAssistant.Broker;
+using CursorAssistant.Core.Desktop;
 using CursorAssistant.Security.Secrets;
 using CursorAssistant.Voice;
 
@@ -68,6 +69,7 @@ public partial class SettingsWindow : Window
         VoiceBox.SelectedItem = voices.Contains(settings.VoiceName) ? settings.VoiceName : voices[0];
         RateSlider.Value = Math.Clamp(settings.SpeechRate, -5, 5);
         Select(LanguageBox, settings.SpeechLanguage);
+        LoadMonitors(settings.ResearchMonitor);
 
         RefreshKeyStatus();
         RefreshModelStatus();
@@ -87,6 +89,7 @@ public partial class SettingsWindow : Window
         settings.VoiceName = VoiceBox.SelectedIndex > 0 ? (string)VoiceBox.SelectedItem : string.Empty;
         settings.SpeechRate = (int)RateSlider.Value;
         settings.SpeechLanguage = SelectedTag(LanguageBox, "auto");
+        settings.ResearchMonitor = SelectedTag(ResearchMonitorBox, string.Empty);
         return settings;
     }
 
@@ -110,6 +113,10 @@ public partial class SettingsWindow : Window
     private void OnSaveDeepSeekKey(object sender, RoutedEventArgs e) => SaveKey(DeepSeekKeyBox, SecretNames.DeepSeekApiKey);
 
     private void OnSaveAnthropicKey(object sender, RoutedEventArgs e) => SaveKey(AnthropicKeyBox, SecretNames.AnthropicApiKey);
+
+    private void OnSaveTavilyKey(object sender, RoutedEventArgs e) => SaveKey(TavilyKeyBox, SecretNames.TavilyApiKey);
+
+    private void OnRemoveTavilyKey(object sender, RoutedEventArgs e) => RemoveKey(SecretNames.TavilyApiKey);
 
     private void OnRemoveDeepSeekKey(object sender, RoutedEventArgs e) => RemoveKey(SecretNames.DeepSeekApiKey);
 
@@ -163,6 +170,29 @@ public partial class SettingsWindow : Window
     {
         DeepSeekKeyStatus.Text = _host.Secrets.Exists(SecretNames.DeepSeekApiKey) ? "A key is saved." : "No key saved.";
         AnthropicKeyStatus.Text = _host.Secrets.Exists(SecretNames.AnthropicApiKey) ? "A key is saved." : "No key saved.";
+        TavilyKeyStatus.Text = _host.Secrets.Exists(SecretNames.TavilyApiKey) ? "A key is saved." : "No key saved; web research is off until you add one.";
+    }
+
+    /// <summary>Automatic, every connected monitor, and the saved choice even if it is unplugged right now.</summary>
+    private void LoadMonitors(string saved)
+    {
+        ResearchMonitorBox.Items.Clear();
+        ResearchMonitorBox.Items.Add(new ComboBoxItem { Tag = string.Empty, Content = "Another monitor than the one I'm using (automatic)" });
+        foreach (MonitorDescriptor monitor in DisplayService.GetMonitors())
+        {
+            ResearchMonitorBox.Items.Add(new ComboBoxItem
+            {
+                Tag = monitor.DeviceName,
+                Content = $"{char.ToUpperInvariant(DisplayService.FriendlyName(monitor)[0])}{DisplayService.FriendlyName(monitor)[1..]} ({monitor.Bounds.Width} x {monitor.Bounds.Height})",
+            });
+        }
+
+        if (saved.Length > 0 && !ResearchMonitorBox.Items.OfType<ComboBoxItem>().Any(i => string.Equals(i.Tag as string, saved, StringComparison.OrdinalIgnoreCase)))
+        {
+            ResearchMonitorBox.Items.Add(new ComboBoxItem { Tag = saved, Content = $"{MonitorNames.Friendly(saved)} (not connected)" });
+        }
+
+        Select(ResearchMonitorBox, saved);
     }
 
     private void RefreshModelStatus()

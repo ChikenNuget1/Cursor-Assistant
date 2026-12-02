@@ -19,6 +19,7 @@ public static class SecretNames
 {
     public const string DeepSeekApiKey = "deepseek-api-key";
     public const string AnthropicApiKey = "anthropic-api-key";
+    public const string TavilyApiKey = "tavily-api-key";
 }
 
 /// <summary>

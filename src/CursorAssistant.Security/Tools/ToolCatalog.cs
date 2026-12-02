@@ -59,6 +59,53 @@ public static class ToolCatalog
         [new ArgumentSpec("url", "Absolute http or https URL.", Resource: ResourceKind.Url)],
         "Open {url}");
 
+    public static readonly ToolDescriptor WebSearch = new(
+        "web.search",
+        "Search the web. Returns numbered sources, each graded by who publishes it (Official, Reputable, Community, or Unverified, " +
+        "and possibly outdated), with a snippet. The numbers stay valid for the whole conversation. Read a source with web.read_page " +
+        "and show the best ones to the user with research.show. Queries go to the user's search provider: never put passwords, " +
+        "personal details, or private text from the screen in them.",
+        ToolCategory.Research,
+        OperatingMode.Companion,
+        RiskLevel.ReadOnly,
+        [
+            new ArgumentSpec("query", "What to search for, with specific names and terms, at most 300 characters.", MaxLength: 300, Sensitive: true),
+            new ArgumentSpec("recency", "Optional: only pages from the last day, week, month, or year.", Required: false, MaxLength: 8, AllowedValues: ["day", "week", "month", "year"]),
+            new ArgumentSpec("topic", "Optional: 'news' for current events, otherwise 'general' (the default).", Required: false, MaxLength: 8, AllowedValues: ["general", "news"]),
+        ],
+        "Search the web for {query}");
+
+    public static readonly ToolDescriptor ReadPage = new(
+        "web.read_page",
+        "Read the text of a source from web.search, by its number. The search provider fetches the page, not this PC. " +
+        "On a long page, give a focus to get only the passages about something specific.",
+        ToolCategory.Research,
+        OperatingMode.Companion,
+        RiskLevel.ReadOnly,
+        [
+            new ArgumentSpec("source", "Source number from web.search, for example '3'.", MaxLength: 12),
+            new ArgumentSpec("focus", "Optional: what to look for on the page, at most 200 characters.", Required: false, MaxLength: 200, Sensitive: true),
+        ],
+        "Read source {source}");
+
+    public static readonly ToolDescriptor ShowResearch = new(
+        "research.show",
+        "Show the user a research panel with a short summary and the sources it is based on, by their numbers from web.search. " +
+        "It opens on another monitor than the one the user is working on when there is one (or the monitor chosen in settings), " +
+        "shows the best source's page, and never takes focus from what the user is doing.",
+        ToolCategory.Presentation,
+        OperatingMode.Companion,
+        RiskLevel.ReadOnly,
+        [
+            new ArgumentSpec("topic", "A few words naming what was researched, at most 120 characters.", MaxLength: 120),
+            new ArgumentSpec("summary", "The answer as short plain-text lines or paragraphs, at most 1500 characters.", MaxLength: 1500),
+            new ArgumentSpec("sources", $"Source numbers to list, best first, separated by commas, for example '4, 1, 6'. At most {MaxShownSources}.", MaxLength: 40),
+        ],
+        "Show research about {topic}");
+
+    /// <summary>The most sources one research panel lists.</summary>
+    public const int MaxShownSources = 8;
+
     public static readonly ToolDescriptor LaunchApplication = new(
         "app.launch",
         "Open an installed application by the name it has in the Start menu, for example 'Google Chrome' or 'Calculator'. " +
@@ -189,6 +236,7 @@ public static class ToolCatalog
         [
             Say, ActiveWindow, ReadWindow, CaptureScreen, ListWindows,
             Click, SetText, PressKeys, Scroll, FocusWindow, ArrangeWindow,
+            WebSearch, ReadPage, ShowResearch,
             OpenUrl, LaunchApplication, ReadTextFile, CreateTextFile, DeleteFile,
         ];
 

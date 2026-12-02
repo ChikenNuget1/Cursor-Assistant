@@ -32,6 +32,11 @@
     <ProjectReference Include="..\CursorAssistant.Voice\CursorAssistant.Voice.csproj" />
     <ProjectReference Include="..\CursorAssistant.Vision\CursorAssistant.Vision.csproj" />
     <ProjectReference Include="..\CursorAssistant.Agent\CursorAssistant.Agent.csproj" />
+    <ProjectReference Include="..\CursorAssistant.Research\CursorAssistant.Research.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
   </ItemGroup>
 
 </Project>

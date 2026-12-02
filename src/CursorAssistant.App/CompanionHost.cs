@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Security.Principal;
 using System.Windows;
 using System.Windows.Controls;
@@ -10,11 +11,13 @@ using CursorAssistant.App.Confirmation;
 using CursorAssistant.App.Diagnostics;
 using CursorAssistant.App.Executors;
 using CursorAssistant.App.Platform;
+using CursorAssistant.App.Research;
 using CursorAssistant.App.Settings;
 using CursorAssistant.App.Tray;
 using CursorAssistant.Core;
 using CursorAssistant.Core.Actions;
 using CursorAssistant.Core.Desktop;
+using CursorAssistant.Research;
 using CursorAssistant.Security;
 using CursorAssistant.Security.Audit;
 using CursorAssistant.Security.Gateway;
@@ -54,6 +57,9 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
     private GlobalHotkeys? _hotkeys;
     private TrayIcon? _tray;
     private AssistantRuntime? _assistant;
+    private ResearchSession _research = null!;
+    private ResearchPanelPresenter _researchPanel = null!;
+    private readonly HttpClient _researchHttp = new() { Timeout = TimeSpan.FromSeconds(45) };
     private AskWindow? _askWindow;
     private SettingsWindow? _settingsWindow;
 
@@ -127,8 +133,9 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         _cursor.Initialize();
         _foreground = new ForegroundWindowTracker();
 
-        BuildGateway();
+        BuildGateway(secrets);
         _assistant = new AssistantRuntime(_locations, secrets, seal, _gateway, _modes, _stop, _audit, _dispatcher, this);
+        _assistant.ConversationReset += () => _research.Reset();
         if (_preferencesStore.TamperDetected || _assistant.SettingsTamperDetected)
         {
             _audit.Record("settings_tamper_detected", new Dictionary<string, string?>
@@ -370,6 +377,8 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         _showcase?.Cancel();
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _assistant?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3));
+        _researchPanel?.Close();
+        _researchHttp.Dispose();
         _settingsWindow?.Close();
         _askWindow?.Close();
         _hotkeys?.Dispose();
@@ -382,7 +391,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
 
     // ---- Composition --------------------------------------------------------------------------
 
-    private void BuildGateway()
+    private void BuildGateway(ISecretStore secrets)
     {
         var controller = new PermissionController(_policy, new WindowsPathResolver());
         var confirmation = new DialogConfirmationPrompt(_dispatcher, ConfirmationPlacement, open =>
@@ -409,6 +418,18 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         _gateway.Register(new ScrollExecutor(interaction));
         _gateway.Register(new WindowExecutor(interaction, ToolCatalog.FocusWindow));
         _gateway.Register(new WindowExecutor(interaction, ToolCatalog.ArrangeWindow));
+        _research = new ResearchSession(controller.Urls);
+        _researchPanel = new ResearchPanelPresenter(
+            _dispatcher,
+            controller.Urls,
+            Path.Combine(_locations.AppDataDirectory, "webview"),
+            () => _assistant?.CurrentSettings.ResearchMonitor,
+            () => _foreground.Target()?.Snapshot.MonitorDevice,
+            () => _companion.IsVisible ? _companion.Bounds : null);
+        var tavily = new TavilyClient(_researchHttp, () => secrets.Read(SecretNames.TavilyApiKey));
+        _gateway.Register(new WebSearchExecutor(_research, tavily));
+        _gateway.Register(new ReadPageExecutor(_research, tavily));
+        _gateway.Register(new ShowResearchExecutor(_research, _researchPanel));
         _gateway.Register(new OpenUrlExecutor());
         _gateway.Register(new LaunchApplicationExecutor(controller.Applications, new InstalledApps()));
         _gateway.Seal();
@@ -492,6 +513,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         _cursor.HideCursor();
         _askWindow?.Close();
         _assistant?.OnEmergencyStop();
+        _researchPanel.Close();
         _agentActivity = CompanionState.Idle;
         _audit.Record("emergency_stop", new Dictionary<string, string?> { ["reason"] = reason });
         AppLog.Warn($"Emergency stop engaged ({reason}).");
@@ -632,6 +654,21 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssista
         }
 
         menu.Items.Add(Item("New conversation", () => _ = NewConversationAsync()));
+        if (_research.LastView is { } research)
+        {
+            menu.Items.Add(Item(_researchPanel.IsShowing ? "Close research panel" : "Show last research", () =>
+            {
+                if (_researchPanel.IsShowing)
+                {
+                    _researchPanel.Close();
+                }
+                else
+                {
+                    _researchPanel.Show(research);
+                }
+            }));
+        }
+
         menu.Items.Add(Item("Settings...", OpenSettings));
         menu.Items.Add(new Separator());
 
