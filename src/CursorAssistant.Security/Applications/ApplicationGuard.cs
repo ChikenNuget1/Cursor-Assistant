@@ -11,12 +11,45 @@ public sealed class ApplicationGuard
     private readonly IReadOnlyDictionary<string, string> _allowed;
     private readonly IReadOnlySet<string> _blocked;
     private readonly IReadOnlySet<string> _private;
+    private readonly IReadOnlySet<string> _interactive;
 
-    public ApplicationGuard(IReadOnlyDictionary<string, string> allowed, IReadOnlySet<string> blocked, IReadOnlySet<string>? privateApplications = null)
+    public ApplicationGuard(
+        IReadOnlyDictionary<string, string> allowed,
+        IReadOnlySet<string> blocked,
+        IReadOnlySet<string>? privateApplications = null,
+        IReadOnlySet<string>? interactiveApplications = null)
     {
         _allowed = allowed;
         _blocked = blocked;
         _private = privateApplications ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _interactive = interactiveApplications ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Whether the assistant may click, type into, or press keys in windows of this process. Default
+    /// deny: only allowlisted applications, and never blocked or private ones, whatever the allowlist
+    /// says. Games are therefore read-only unless an administrator adds them.
+    /// </summary>
+    public ApplicationCheck CheckInteraction(string processName)
+    {
+        string stem = ExecutableStem(processName);
+        if (IsPrivate(stem))
+        {
+            return new ApplicationCheck(false, stem, null, $"{processName} is private; I never look at or operate it.");
+        }
+
+        if (IsBlocked(stem))
+        {
+            return new ApplicationCheck(false, stem, null, $"{processName} is blocked by policy, so I can't operate it.");
+        }
+
+        if (!_interactive.Contains(stem))
+        {
+            string known = _interactive.Count == 0 ? "none" : string.Join(", ", _interactive.Order());
+            return new ApplicationCheck(false, stem, null, $"I'm not allowed to operate {processName}. Applications I may operate: {known}.");
+        }
+
+        return new ApplicationCheck(true, stem, null, "Allowed.");
     }
 
     /// <summary>

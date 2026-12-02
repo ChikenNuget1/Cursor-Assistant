@@ -16,6 +16,13 @@
     "screen.active_window",
     "screen.read_window",
     "screen.capture",
+    "window.list",
+    "ui.click",
+    "ui.set_text",
+    "ui.press_keys",
+    "ui.scroll",
+    "window.focus",
+    "window.arrange",
     "browser.open_url",
     "app.launch",
     "file.read_text",
@@ -55,6 +62,16 @@
     "calculator": "calc.exe",
     "paint": "mspaint.exe"
   },
+
+  // Applications the assistant may operate (click, type, press keys), by process name. Everything
+  // else is read-only to it. Scrolling and arranging windows work on any non-private window.
+  // Add apps one at a time and think about what each can reach: a file manager can delete files and
+  // a terminal can do anything. Blocked and private applications can never be operated.
+  "interactiveApplications": [ "notepad", "mspaint", "calculatorapp" ],
+
+  // When accessibility can't press a control, briefly borrow the real pointer (only after the user
+  // has been idle, and only if the control is visibly on top). Set to false to never touch the pointer.
+  "allowPointerFallback": true,
 
   // Never launched or targeted. The assistant itself, UAC, and credential prompts are always
   // blocked in addition to this list.

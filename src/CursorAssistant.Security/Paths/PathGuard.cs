@@ -55,6 +55,18 @@ public sealed class PathGuard
 
     public IReadOnlyList<string> ProtectedRoots => _protectedRoots;
 
+    /// <summary>
+    /// The last folder name of each protected and sensitive root, for spotting relative references in
+    /// typed text (for example <c>..\CursorAssistant</c> or <c>Chrome\User Data</c>).
+    /// </summary>
+    public IReadOnlyList<string> ProtectedFolderNames =>
+    [
+        .. _protectedRoots.Concat(_deniedRoots)
+            .Select(r => Path.GetFileName(Path.TrimEndingDirectorySeparator(r)))
+            .Where(n => n.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase),
+    ];
+
     public PathCheck Check(string? rawPath, AccessKind access)
     {
         if (!TryValidateShape(rawPath, out string? shapeError))

@@ -38,6 +38,12 @@ public sealed class PolicyDocument
     /// <summary>Applications whose windows the assistant never reads or captures.</summary>
     public List<string> PrivateApplications { get; set; } = [];
 
+    /// <summary>Applications whose windows the assistant may click, type into, and press keys in.</summary>
+    public List<string> InteractiveApplications { get; set; } = [];
+
+    /// <summary>Whether the assistant may briefly borrow the mouse when an element has no accessible action.</summary>
+    public bool AllowPointerFallback { get; set; } = true;
+
     public List<string> AllowedUrlSchemes { get; set; } = [];
 
     public bool AllowPrivateNetworkUrls { get; set; }

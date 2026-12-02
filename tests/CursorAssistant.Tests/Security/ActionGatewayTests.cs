@@ -187,6 +187,92 @@ public sealed class ActionGatewayTests : IDisposable
         Assert.True(AuditLog.Verify(_audit.FilePath).IsIntact);
     }
 
+    [Fact]
+    public async Task A_preview_refusal_denies_the_action_before_anyone_is_asked()
+    {
+        _modes.SetByUser(OperatingMode.CoPilot);
+        var click = new PreviewingExecutor("ui.click") { Preview = ActionPreview.Refuse("Explorer isn't on the list of apps I may operate.", DenialKind.BlockedApplication) };
+        ActionGateway gateway = CreateGateway(click);
+
+        ActionResult result = await gateway.RequestAsync(Request("ui.click", ("element", "#4")));
+
+        Assert.Equal(ActionStatus.Denied, result.Status);
+        Assert.Contains("Explorer", result.Message, StringComparison.Ordinal);
+        Assert.Empty(_confirmation.Requests);
+        Assert.Empty(click.Calls);
+    }
+
+    [Fact]
+    public async Task A_preview_can_raise_the_risk_so_operator_auto_approval_still_asks()
+    {
+        _modes.SetByUser(OperatingMode.Operator);
+        var click = new PreviewingExecutor("ui.click") { Preview = new ActionPreview("Click \"Delete\" in File Explorer", RiskLevel.Destructive) };
+        ActionGateway gateway = CreateGateway(click, doc => doc.AutoApproveSensitiveInOperatorMode = true);
+
+        ActionResult result = await gateway.RequestAsync(Request("ui.click", ("element", "#4")));
+
+        Assert.Equal(ActionStatus.Succeeded, result.Status);
+        ConfirmationRequest prompt = Assert.Single(_confirmation.Requests);
+        Assert.Equal(RiskLevel.Destructive, prompt.Risk);
+        Assert.Equal("Click \"Delete\" in File Explorer", prompt.Summary);
+        Assert.Single(click.Calls);
+    }
+
+    [Fact]
+    public async Task Sensitive_previews_run_without_asking_when_operator_auto_approval_is_on()
+    {
+        _modes.SetByUser(OperatingMode.Operator);
+        var click = new PreviewingExecutor("ui.click") { Preview = new ActionPreview("Click \"Bold\" in Notepad", RiskLevel.Sensitive) };
+        ActionGateway gateway = CreateGateway(click, doc => doc.AutoApproveSensitiveInOperatorMode = true);
+
+        Assert.Equal(ActionStatus.Succeeded, (await gateway.RequestAsync(Request("ui.click", ("element", "#4")))).Status);
+        Assert.Empty(_confirmation.Requests);
+    }
+
+    [Fact]
+    public async Task Requests_run_one_at_a_time_so_nothing_acts_while_approval_is_pending()
+    {
+        _modes.SetByUser(OperatingMode.CoPilot);
+        _confirmation.WaitForever = true;
+        Task<ActionResult> pending = _gateway.RequestAsync(Request("app.launch", ("application", "notepad")));
+        await _confirmation.Opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Task<ActionResult> second = _gateway.RequestAsync(Request("companion.say", ("text", "meanwhile")));
+        await Task.Delay(200);
+        Assert.False(second.IsCompleted);
+        Assert.Empty(_say.Calls);
+
+        _stop.Engage("test");
+        Assert.Equal(ActionStatus.Cancelled, (await pending.WaitAsync(TimeSpan.FromSeconds(5))).Status);
+        Assert.Equal(ActionStatus.Denied, (await second.WaitAsync(TimeSpan.FromSeconds(5))).Status);
+        Assert.Empty(_say.Calls);
+    }
+
+    private ActionGateway CreateGateway(IToolExecutor executor, Action<CursorAssistant.Security.Policy.PolicyDocument>? configure = null)
+    {
+        var gateway = new ActionGateway(_env.CreateController(configure), _modes, _stop, _confirmation, _audit, () => true);
+        gateway.Register(executor);
+        gateway.Seal();
+        return gateway;
+    }
+
+    private sealed class PreviewingExecutor(string toolName) : IToolExecutor, IActionPreviewer
+    {
+        public string ToolName { get; } = toolName;
+
+        public required ActionPreview Preview { get; init; }
+
+        public List<ValidatedAction> Calls { get; } = [];
+
+        public Task<ActionPreview> PreviewAsync(ValidatedAction action, CancellationToken cancellationToken) => Task.FromResult(Preview);
+
+        public Task<ActionResult> ExecuteAsync(ValidatedAction action, CancellationToken cancellationToken)
+        {
+            Calls.Add(action);
+            return Task.FromResult(ActionResult.Success(action.RequestId, "clicked"));
+        }
+    }
+
     private sealed class RecordingExecutor(string toolName) : IToolExecutor
     {
         public string ToolName { get; } = toolName;

@@ -35,6 +35,12 @@ public static class DefaultPolicy
         "nordpass", "proton pass", "protonpass", "roboform", "keeper", "authy", "winauth",
     ];
 
+    /// <summary>
+    /// Applications the assistant may operate by default: simple ones without shells, file managers,
+    /// macros, or network side effects. Administrators add more through the policy.
+    /// </summary>
+    public static IReadOnlyList<string> InteractiveApplications { get; } = ["notepad", "mspaint", "calculatorapp"];
+
     /// <summary>Shells, script hosts, and system configuration tools. Removable only by an administrator's policy.</summary>
     public static IReadOnlyList<string> BlockedApplications { get; } =
     [
@@ -90,6 +96,8 @@ public static class DefaultPolicy
             },
             BlockedApplications = [.. BlockedApplications],
             PrivateApplications = [.. PrivateApplications],
+            InteractiveApplications = [.. InteractiveApplications],
+            AllowPointerFallback = true,
             AllowedUrlSchemes = ["https", "http"],
             AllowPrivateNetworkUrls = false,
             AutoApproveSensitiveInOperatorMode = false,

@@ -23,6 +23,7 @@ public enum ToolCategory
     Browser,
     Application,
     Input,
+    WindowManagement,
     FileSystem,
 }
 

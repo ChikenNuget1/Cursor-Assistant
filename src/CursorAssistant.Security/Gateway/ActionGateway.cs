@@ -10,7 +10,8 @@ namespace CursorAssistant.Security.Gateway;
 /// <summary>
 /// The single entry point for agent actions: decide, confirm if needed, re-check, execute, audit.
 /// Executors are registered during startup and the gateway is then sealed; nothing can add a tool
-/// afterwards.
+/// afterwards. Requests run one at a time, so nothing the agent asks for can act while another
+/// request is waiting for the user's approval.
 /// </summary>
 public sealed class ActionGateway : IActionGateway
 {
@@ -21,6 +22,7 @@ public sealed class ActionGateway : IActionGateway
     private readonly AuditLog _audit;
     private readonly Func<bool> _observationEnabled;
     private readonly Dictionary<string, IToolExecutor> _executors = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _oneAtATime = new(1, 1);
     private volatile bool _sealed;
 
     public ActionGateway(
@@ -84,7 +86,29 @@ public sealed class ActionGateway : IActionGateway
 
         CancellationToken stopToken = _stop.Token;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopToken);
+        try
+        {
+            // Only the caller's token: if the emergency stop engages while this waits, the request
+            // still reaches the permission check below, which denies it and records why.
+            await _oneAtATime.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return new ActionResult(request.RequestId, ActionStatus.Cancelled, "Cancelled.");
+        }
 
+        try
+        {
+            return await RunAsync(request, linked, stopToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _oneAtATime.Release();
+        }
+    }
+
+    private async Task<ActionResult> RunAsync(ActionRequest request, CancellationTokenSource linked, CancellationToken stopToken)
+    {
         PermissionDecision decision = _controller.Evaluate(request, CurrentContext());
         Audit("decision", request, decision, decision.Outcome.ToString(), decision.Reason);
 
@@ -101,13 +125,48 @@ public sealed class ActionGateway : IActionGateway
             return new ActionResult(request.RequestId, ActionStatus.Unavailable, unavailable);
         }
 
-        if (decision.Outcome == DecisionOutcome.RequiresConfirmation)
+        // Work out what the action will really touch before asking anyone, and raise the risk if the
+        // live target warrants it (for example a button labelled "Delete").
+        bool needsConfirmation = decision.Outcome == DecisionOutcome.RequiresConfirmation;
+        string summary = decision.Summary ?? tool.Name;
+        RiskLevel risk = tool.Risk;
+        if (executor is IActionPreviewer previewer)
+        {
+            ActionPreview preview;
+            try
+            {
+                preview = await previewer.PreviewAsync(new ValidatedAction(request.RequestId, tool, decision.NormalizedArguments), linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return Cancelled(request, decision, stopToken);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                string message = $"The action could not be prepared: {ex.Message}";
+                Audit("result", request, decision, ActionStatus.Failed.ToString(), message);
+                return ActionResult.Failure(request.RequestId, message);
+            }
+
+            if (preview.Refusal is not null)
+            {
+                PermissionDecision refused = PermissionDecision.Deny(preview.RefusalKind, preview.Refusal, tool);
+                Audit("decision", request, refused, "Denied", preview.Refusal);
+                return new ActionResult(request.RequestId, ActionStatus.Denied, preview.Refusal);
+            }
+
+            risk = preview.Risk > risk ? preview.Risk : risk;
+            summary = preview.Summary;
+            needsConfirmation |= _controller.RequiresConfirmation(risk, _modes.Current);
+        }
+
+        if (needsConfirmation)
         {
             bool approved;
             try
             {
                 approved = await _confirmation.ConfirmAsync(
-                    new ConfirmationRequest(request.RequestId, tool.Name, decision.Summary ?? tool.Name, tool.Risk, decision.NormalizedArguments, request.Rationale),
+                    new ConfirmationRequest(request.RequestId, tool.Name, summary, risk, decision.NormalizedArguments, request.Rationale),
                     linked.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
