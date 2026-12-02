@@ -54,8 +54,8 @@ against recorded streams. Not yet verified: a real conversation with a provider 
 Follow-ups found in this phase:
 - The loaded Whisper model costs about 0.7 GB of RAM; unload it after a period of disuse (Phase 8).
 - Model and voice settings live in the per-user data folder, which the agent cannot reach through
-  tools but a GUI-driving agent could (same gap as section 7.6 of the architecture; closes with the
-  installed layout).
+  tools. Since Phase 4 they are sealed, so an edit made through an app the assistant drives is
+  detected and ignored (ADR 0007).
 
 ### Phase 3: Computer awareness (branch `feature/phase-3-screen-awareness`)
 - [x] `screen.read_window`: UI Automation reading of the active window (control names and values,
@@ -78,16 +78,32 @@ from screen context. Verified: UI Automation reading of a real window, real scre
 exclusion (100% visible to 0%), image transport to both providers against recorded requests.
 Not yet verified: a live conversation that uses the screen tools.
 
-### Phase 4: Computer interaction
-- UIA-pattern executors (invoke, set value, toggle, expand, select, scroll)
-- Pointer-borrowing `SendInput` fallback with idle detection and restore
-- Per-application interaction allowlist; games read-only; broker windows never targetable
-- Window management (focus, move to monitor, minimize, restore)
-- Confirmation dialog: injected-input rejection and randomized layout
-- Emergency stop tested under load
+### Phase 4: Computer interaction (branch `feature/phase-4-computer-interaction`)
+- [x] UIA-pattern executors: `ui.click` (invoke, toggle, select, expand), `ui.set_text` (value
+      pattern with read-back), `ui.press_keys` (allowlisted keys only), `ui.scroll`
+      ([ADR 0007](adr/0007-operating-applications.md))
+- [x] `screen.read_window` numbers the controls it reports; numbers are valid only for the same
+      window, for three minutes, and while the control keeps its name
+- [x] Action previews: the approval dialog names the live control, and labels such as Delete, Send,
+      or Pay (or replacing a document's text) raise the action to destructive
+- [x] Pointer and keyboard borrowing through `SendInput` only after the user is idle, only on the
+      visible target, pointer restored, typing aborted the instant the user acts
+- [x] Default-deny `interactiveApplications` allowlist (Notepad, Paint, Calculator); blocked and
+      private apps never operable; broker windows never targetable; typed paths into protected
+      folders refused; pausing screen awareness pauses operating apps too
+- [x] Window management: `window.list`, `window.focus`, `window.arrange` (minimize, maximize,
+      restore, move to monitor)
+- [x] Assistant cursor glides to each target and pulses as it acts
+- [x] Confirmation dialog: no UI Automation Invoke on Allow, injected presses refused, 0.7 s arming
+      delay; gateway runs one request at a time (randomized layout dropped, see ADR 0007)
+- [x] Settings and preferences sealed with an HMAC key from the secret store; tampering detected
+- [x] Emergency stop cancels a pending approval and queued requests, and stops typing mid-string
 
-**Milestone M4:** in Co-pilot mode, "open Notepad and type a heading" works through UIA with the
-assistant cursor showing each step, and every step is denied in Companion mode.
+**Milestone M4 (reached, pending a live API key):** verified end to end against real Calculator
+through the gateway (read, five approved clicks, display read back) with the opt-in test
+`InteractionEndToEndTests`; every interaction tool is denied in Companion mode (unit tests). Not yet
+verified: the keyboard fallback in a real app, and "open Notepad and type a heading" in a live
+conversation.
 
 ### Phase 5: Browser and research
 - Search provider abstraction; page fetch and readable-text extraction
