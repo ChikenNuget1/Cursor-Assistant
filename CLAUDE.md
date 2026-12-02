@@ -66,6 +66,13 @@ where needed.
   they run: the background test checks the user's window stays in front); so does the end-to-end test in `LaunchApplicationTests`, whose
   other tests read this PC's real Start menu. Desktop UI tests share the non-parallel
   `DesktopUiCollection`.
+- Research tools never take an address from the model: sources are numbered by `ResearchSession`
+  and referred to by number (ADR 0011). Pages are read through Tavily's extract endpoint, never
+  fetched from this PC. The research panel must never activate (`WS_EX_NOACTIVATE`, `ShowActivated`
+  false, `SWP_NOACTIVATE`), and its WebView2 preview checks every navigation and subresource with
+  `PreviewRules`. `ResearchPanelFocusTests` (E2E) shows it with Character Map in front and fails if
+  any app or WebView2 window comes to the front; it needs the network, and it can only check that
+  Character Map stays in front when nobody touches the keyboard or mouse.
 - Settings files are sealed (`SettingsSeal`); write them only through their stores.
 - Credential Manager on the development machine refuses all writes (Win32 error 8; it is full of
   Xbox `XblGrts` tokens). The credential test reports that instead of failing, and the app falls

@@ -113,6 +113,9 @@ internal sealed class AssistantRuntime : ISettingsHost, IAsyncDisposable
         });
     }
 
+    /// <summary>Raised when the conversation starts over, so per-conversation state (research sources) is forgotten too.</summary>
+    public event Action? ConversationReset;
+
     public PushToTalkKey PushToTalk => PushToTalkKey.FromName(_settings.PushToTalkKey);
 
     public bool HasApiKeyForCurrentProvider => _secrets.Exists(CurrentKeyName);
@@ -156,6 +159,7 @@ internal sealed class AssistantRuntime : ISettingsHost, IAsyncDisposable
                 ["by"] = "user",
             });
             _ = _agent.ResetConversationAsync();
+            ConversationReset?.Invoke();
         }
     }
 
@@ -235,6 +239,7 @@ internal sealed class AssistantRuntime : ISettingsHost, IAsyncDisposable
     {
         Interrupt();
         await _agent.ResetConversationAsync();
+        ConversationReset?.Invoke();
         _ui.Say("Okay, starting a fresh conversation.", "Assistant", TimeSpan.FromSeconds(3));
     }
 
@@ -253,6 +258,7 @@ internal sealed class AssistantRuntime : ISettingsHost, IAsyncDisposable
     public async Task OnResumedAsync()
     {
         _audit.Record("agent_restart", new Dictionary<string, string?> { ["by"] = "user" });
+        ConversationReset?.Invoke();
         await StartAgentAsync();
     }
 
@@ -452,6 +458,11 @@ internal sealed class AssistantRuntime : ISettingsHost, IAsyncDisposable
         _audit.Record("agent_status", new Dictionary<string, string?> { ["status"] = status.ToString(), ["integrity"] = _agent.IntegrityLevel });
         if (status != AgentStatus.Connected)
         {
+            if (status == AgentStatus.Restarting)
+            {
+                ConversationReset?.Invoke();
+            }
+
             _turnId = null;
             _ui.SetAgentActivity(CompanionState.Idle);
             _ui.Say(message, "Assistant", TimeSpan.FromSeconds(8));

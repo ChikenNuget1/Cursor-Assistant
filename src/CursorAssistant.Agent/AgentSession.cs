@@ -253,7 +253,9 @@ public sealed class AgentSession
                 isError: true);
         }
 
-        CompanionState activity = call.Name.StartsWith("browser.", StringComparison.Ordinal) ? CompanionState.Browsing : CompanionState.Acting;
+        CompanionState activity = call.Name.StartsWith("browser.", StringComparison.Ordinal) || call.Name.StartsWith("web.", StringComparison.Ordinal)
+            ? CompanionState.Browsing
+            : CompanionState.Acting;
         await ActivityAsync(turn, activity, ct).ConfigureAwait(false);
 
         string callId = NewId();

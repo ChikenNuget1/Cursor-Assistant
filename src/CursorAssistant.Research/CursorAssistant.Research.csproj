@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>CursorAssistant.Research</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CursorAssistant.Core\CursorAssistant.Core.csproj" />
+    <ProjectReference Include="..\CursorAssistant.Security\CursorAssistant.Security.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CursorAssistant.Tests" />
+  </ItemGroup>
+
+</Project>

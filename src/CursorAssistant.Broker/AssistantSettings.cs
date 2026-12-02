@@ -44,6 +44,9 @@ public sealed class AssistantSettings
     /// <summary>Whisper language code, or <c>auto</c>.</summary>
     public string SpeechLanguage { get; set; } = "auto";
 
+    /// <summary>Monitor (device name) for the research panel; empty means another monitor than the one the user is working on.</summary>
+    public string ResearchMonitor { get; set; } = string.Empty;
+
     public AssistantSettings Clone() => (AssistantSettings)MemberwiseClone();
 
     /// <summary>Changing these invalidates the conversation, because provider-native history cannot be carried across.</summary>

@@ -5,6 +5,7 @@
     <Project Path="src/CursorAssistant.Broker/CursorAssistant.Broker.csproj" />
     <Project Path="src/CursorAssistant.Core/CursorAssistant.Core.csproj" />
     <Project Path="src/CursorAssistant.Models/CursorAssistant.Models.csproj" />
+    <Project Path="src/CursorAssistant.Research/CursorAssistant.Research.csproj" />
     <Project Path="src/CursorAssistant.Security/CursorAssistant.Security.csproj" />
     <Project Path="src/CursorAssistant.Vision/CursorAssistant.Vision.csproj" />
     <Project Path="src/CursorAssistant.Voice/CursorAssistant.Voice.csproj" />

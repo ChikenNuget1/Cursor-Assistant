@@ -21,6 +21,9 @@ public enum ToolCategory
     Presentation,
     Observation,
     Browser,
+
+    /// <summary>Web search and reading through the user's search provider. Never looks at the screen.</summary>
+    Research,
     Application,
     Input,
     WindowManagement,

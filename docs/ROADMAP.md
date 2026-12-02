@@ -118,11 +118,19 @@ opened from its Start-menu entry with the opt-in test in `LaunchApplicationTests
 verified: the keyboard fallback in a real app, and "open Notepad and type a heading" in a live
 conversation.
 
-### Phase 5: Browser and research
-- Search provider abstraction; page fetch and readable-text extraction
-- Source grading (official docs, reputable outlets, community, outdated, unsupported)
-- Non-activating WebView2 research panel on a configured monitor
-- Research context kept for follow-ups
+### Phase 5: Browser and research (branch `feature/phase-5-research`)
+- Search provider abstraction; page fetch and readable-text extraction: `ISearchProvider` and
+  `IPageReader`, implemented with Tavily (search, and extraction on Tavily's servers with an advanced
+  retry for script-built pages). See [ADR 0011](adr/0011-web-research.md).
+- Source grading (official docs, reputable outlets, community, outdated, unsupported): Official,
+  Reputable, Community, or Unverified (nothing supports trusting it), plus "possibly outdated" from
+  the publish date or the year in the title.
+- Non-activating WebView2 research panel on a configured monitor: `research.show` opens it on the
+  monitor chosen in settings, or one the user isn't using, with a locked-down private preview.
+- Research context kept for follow-ups: sources keep their numbers for the whole conversation and
+  pages read are cached in memory; a new conversation clears them. The model only ever refers to
+  sources by number, never by address.
+- Tavily API key and panel monitor in Settings; research guidance in the system prompt.
 
 **Milestone M5 (MVP complete):** while a borderless game is focused on monitor 1, "what's the
 recommended build for this character?" identifies the character from screen context, researches it,

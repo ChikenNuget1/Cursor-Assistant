@@ -115,6 +115,22 @@
                     </StackPanel>
                 </Border>
 
+                <TextBlock Style="{StaticResource Section}" Text="Web research" />
+                <TextBlock Style="{StaticResource Note}" Margin="0,0,0,4"
+                           Text="The assistant searches the web and reads pages through Tavily, so your searches and the pages it reads are processed by Tavily. Pages are fetched on Tavily's servers, never from this PC." />
+                <TextBlock Style="{StaticResource Label}" Text="Tavily API key" />
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Remove" Click="OnRemoveTavilyKey" />
+                    <Button DockPanel.Dock="Right" Content="Save key" Click="OnSaveTavilyKey" />
+                    <PasswordBox x:Name="TavilyKeyBox" />
+                </DockPanel>
+                <TextBlock x:Name="TavilyKeyStatus" Style="{StaticResource Note}" />
+                <TextBlock Style="{StaticResource Note}" Text="Create a key at app.tavily.com. The free plan includes 1,000 searches a month." />
+                <TextBlock Style="{StaticResource Label}" Text="Show research on" />
+                <ComboBox x:Name="ResearchMonitorBox" SelectionChanged="OnFieldChanged" />
+                <TextBlock Style="{StaticResource Note}"
+                           Text="The research panel never takes focus, so a game or app you're using keeps the keyboard." />
+
                 <TextBlock Style="{StaticResource Section}" Text="Voice" />
                 <TextBlock Style="{StaticResource Label}" Text="Push-to-talk key (hold while speaking)" Margin="0,0,0,3" />
                 <ComboBox x:Name="PushToTalkBox" SelectionChanged="OnFieldChanged" />

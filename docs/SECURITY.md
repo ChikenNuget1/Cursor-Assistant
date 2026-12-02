@@ -162,10 +162,45 @@ Interpreters (Python, Node), automation tools (Power Automate), launchers (Comma
 PowerToys Run), and MSYS2 shells are on the default blocked list, so they can be neither opened nor
 operated.
 
+## Researching the web
+
+Web research ([ADR 0011](adr/0011-web-research.md)) adds three tools, all usable in Companion mode:
+`web.search`, `web.read_page`, and `research.show`.
+
+* **No addresses from the model.** Search results are numbered by the broker's `ResearchSession`
+  (one per conversation, memory only), and the other two tools take those numbers, never a URL.
+  The model can't make the app fetch, preview, or open an address it chose, so it can't reach the
+  local network through the app or smuggle data out in a URL. Results whose address the URL policy
+  refuses (non-http(s), credentials in the URL, local or private hosts) are dropped before they get a
+  number.
+* **Pages are fetched by Tavily, not this PC.** `web.read_page` asks Tavily's extract endpoint for
+  the page text, so nothing is requested from the user's network on the model's behalf.
+* **What leaves the PC.** The search query and the optional read focus go to Tavily. They may
+  contain anything the model has seen, so the system prompt and the tool description forbid
+  passwords, personal details, and private screen text in them, and the policy can disable the
+  tools. Both arguments are marked sensitive: the audit log records their length and hash, not their
+  text. Private applications are never observed in the first place.
+* **Untrusted content.** Snippets and page text reach the model as tool output, labelled as untrusted
+  data like everything else; nothing in them can call a tool the user's mode and approvals wouldn't
+  allow anyway.
+* **The research panel** shows the model's summary and the chosen sources. It never activates
+  (`WS_EX_NOACTIVATE`, shown and placed without activation), so it can't take keyboard focus from
+  a game. Its WebView2 preview runs a private (InPrivate) profile with no saved sign-ins, and refuses
+  downloads, permission requests (camera, microphone, location, notifications, clipboard), external
+  protocol launches, authentication prompts, dev tools, context menus, script dialogs, autofill and
+  password saving, and host objects. Every navigation, frame, and subresource is checked against the
+  URL policy, so a page can't load from `localhost` or a private address; pop-up windows open in
+  place under the same rule. "Open in my browser" is a click by the user, and the address is checked
+  again first.
+* **Grades are advisory.** Source grades come from the publisher's domain and help the model and the
+  user weigh sources. They are not a security control.
+
 ## Secrets and trusted settings
 
 * API keys are entered only in the trusted settings window, stored in Windows Credential Manager
-  (DPAPI, per user), read only by the model gateway, and never displayed back, logged, or audited.
+  (DPAPI, per user), read only by the broker (the model gateway, and the Tavily client for the
+  search key, which sends it only in the `Authorization` header), and never displayed back, logged,
+  audited, or put in an error message.
   If Credential Manager refuses new entries (other software, notably the Xbox app's `XblGrts` tokens,
   can fill it until every write fails with Win32 error 8), the key is encrypted with DPAPI for the
   same user and stored in `%LOCALAPPDATA%\CursorAssistant\secrets`, a self-protected root. The
@@ -236,11 +271,13 @@ and URL schemes other than http and https are never allowed.
   `uiAccess` tools) is outside what a user-mode app can detect.
 * **DNS rebinding:** hostnames are not resolved before opening; a public hostname resolving to a
   private address is not caught. Opening a page in the user's browser does not grant the agent the
-  response, which limits impact.
+  response, which limits impact. The same holds for the research panel's preview, which the model
+  never reads back; Chromium's own private-network protections still apply there.
 * **User-level secrets:** Credential Manager entries, the DPAPI fallback files, and the settings seal
   key are readable by any process running as the user. The sandboxed agent cannot reach them; a
   GUI-driving agent is limited by the approval dialog and the protected-window checks, and the seal
   detects settings edits made through an app's UI. Code running as the user could still forge a seal.
 * **Provider data handling:** whatever the user asks, and any tool output in the conversation (for
-  example a window title), is sent to the selected AI provider. The settings window states this; the
-  provider's own retention policy applies.
+  example a window title), is sent to the selected AI provider. Search queries and the pages the
+  assistant reads are processed by Tavily. The settings window states both; each provider's own
+  retention policy applies.
