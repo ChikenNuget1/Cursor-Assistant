@@ -168,7 +168,7 @@ public sealed class AssistantSettingsTests
         string dir = Directory.CreateTempSubdirectory("ca-settings-").FullName;
         try
         {
-            var store = new AssistantSettingsStore(dir);
+            var store = new AssistantSettingsStore(dir, SettingsSeal.FromKey(new byte[32]));
             AssistantSettings settings = store.Load();
             Assert.Equal(AiProvider.DeepSeek, settings.Provider);
             Assert.Equal("claude-opus-5-5", settings.AnthropicModel);
@@ -182,11 +182,106 @@ public sealed class AssistantSettingsTests
             store.Save(settings);
             Assert.Equal(AiProvider.Anthropic, store.Load().Provider);
             Assert.Equal(3, store.Load().SpeechRate);
+            Assert.Equal(SealedFileStatus.Valid, store.LastLoadStatus);
         }
         finally
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void A_settings_file_edited_outside_the_settings_window_is_ignored()
+    {
+        string dir = Directory.CreateTempSubdirectory("ca-settings-").FullName;
+        try
+        {
+            var seal = SettingsSeal.FromKey(RandomBytes());
+            var store = new AssistantSettingsStore(dir, seal);
+            store.Save(new AssistantSettings { SpeechRate = 4 });
+
+            // Something the assistant drove (Notepad, say) redirects the API endpoint.
+            string path = Path.Combine(dir, "assistant-settings.json");
+            File.WriteAllText(path, File.ReadAllText(path).Replace("https://api.deepseek.com", "https://attacker.example", StringComparison.Ordinal));
+
+            AssistantSettings loaded = store.Load();
+            Assert.Equal(SealedFileStatus.Tampered, store.LastLoadStatus);
+            Assert.Equal("https://api.deepseek.com", loaded.DeepSeekBaseUrl);
+            Assert.Equal(1, loaded.SpeechRate);
+
+            // Deleting the seal does not help once a key exists.
+            File.Delete(path + ".seal");
+            Assert.Equal("https://api.deepseek.com", store.Load().DeepSeekBaseUrl);
+            Assert.Equal(SealedFileStatus.Tampered, store.LastLoadStatus);
+
+            // Another file's seal does not fit (the purpose binds a seal to one file).
+            var other = new SealedFile(Path.Combine(dir, "other.json"), "preferences.v1", seal);
+            string forged = File.ReadAllText(path);
+            other.Write(forged);
+            File.Copy(Path.Combine(dir, "other.json.seal"), path + ".seal", overwrite: true);
+            store.Load();
+            Assert.Equal(SealedFileStatus.Tampered, store.LastLoadStatus);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void An_unsealed_file_is_accepted_once_when_sealing_is_first_set_up_and_then_sealed()
+    {
+        string dir = Directory.CreateTempSubdirectory("ca-settings-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "assistant-settings.json"), """{ "SpeechRate": 5 }""");
+            byte[] key = RandomBytes();
+
+            var firstRun = new AssistantSettingsStore(dir, SettingsSeal.FromKey(key, keyCreated: true));
+            Assert.Equal(5, firstRun.Load().SpeechRate);
+            Assert.Equal(SealedFileStatus.Legacy, firstRun.LastLoadStatus);
+            Assert.True(File.Exists(Path.Combine(dir, "assistant-settings.json.seal")));
+
+            var nextRun = new AssistantSettingsStore(dir, SettingsSeal.FromKey(key));
+            Assert.Equal(5, nextRun.Load().SpeechRate);
+            Assert.Equal(SealedFileStatus.Valid, nextRun.LastLoadStatus);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void The_seal_key_is_created_once_and_reused()
+    {
+        var secrets = new MemorySecretStore();
+        SettingsSeal first = SettingsSeal.Open(secrets);
+        SettingsSeal second = SettingsSeal.Open(secrets);
+
+        Assert.True(first.KeyCreated);
+        Assert.False(second.KeyCreated);
+        string signature = first.Sign("p", "content");
+        Assert.True(second.Verify("p", "content", signature));
+        Assert.False(second.Verify("p", "content!", signature));
+        Assert.False(second.Verify("q", "content", signature));
+        Assert.False(second.Verify("p", "content", "not base64 !"));
+        Assert.False(SettingsSeal.Unavailable.Verify("p", "content", signature));
+    }
+
+    private static byte[] RandomBytes() => System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+
+    private sealed class MemorySecretStore : ISecretStore
+    {
+        private readonly Dictionary<string, string> _values = [];
+
+        public string? Read(string name) => _values.GetValueOrDefault(name);
+
+        public void Write(string name, string secret) => _values[name] = secret;
+
+        public bool Delete(string name) => _values.Remove(name);
+
+        public bool Exists(string name) => _values.ContainsKey(name);
     }
 }
 

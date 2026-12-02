@@ -67,6 +67,91 @@ public static class ToolCatalog
         [new ArgumentSpec("application", "Allowlisted application name.", Resource: ResourceKind.Application, MaxLength: 64)],
         "Launch {application}");
 
+    /// <summary>Keys and shortcuts the assistant may press. Clipboard shortcuts are excluded on purpose.</summary>
+    public static readonly IReadOnlyList<string> AllowedKeys =
+    [
+        "Enter", "Tab", "Shift+Tab", "Escape", "Space", "Backspace", "Delete",
+        "Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown",
+        "Ctrl+Home", "Ctrl+End", "Ctrl+A", "Ctrl+Z", "Ctrl+Y", "Ctrl+S", "Ctrl+F", "Ctrl+N", "Ctrl+T", "F5",
+    ];
+
+    private static readonly ArgumentSpec ElementArgument =
+        new("element", "Element number from the latest screen.read_window, for example '7'.", MaxLength: 8);
+
+    private static readonly ArgumentSpec WindowArgument =
+        new("window", "Window number from the latest window.list, for example '2'.", MaxLength: 8);
+
+    public static readonly ToolDescriptor Click = new(
+        "ui.click",
+        "Click, press, toggle, select, or expand an element of the active window, by its number from screen.read_window. " +
+        "Works through accessibility; the user's mouse is only borrowed when nothing else works.",
+        ToolCategory.Input,
+        OperatingMode.CoPilot,
+        RiskLevel.Sensitive,
+        [ElementArgument],
+        "Click element {element}");
+
+    public static readonly ToolDescriptor SetText = new(
+        "ui.set_text",
+        "Replace the text in an edit box or document of the active window, by its number from screen.read_window.",
+        ToolCategory.Input,
+        OperatingMode.CoPilot,
+        RiskLevel.Sensitive,
+        [ElementArgument, new ArgumentSpec("text", "The text to enter.", MaxLength: 10_000)],
+        "Type into element {element}: {text}");
+
+    public static readonly ToolDescriptor PressKeys = new(
+        "ui.press_keys",
+        "Press a key or shortcut in the active window. Allowed: " + string.Join(", ", AllowedKeys) + ".",
+        ToolCategory.Input,
+        OperatingMode.CoPilot,
+        RiskLevel.Sensitive,
+        [new ArgumentSpec("keys", "The key or shortcut.", MaxLength: 32, AllowedValues: AllowedKeys)],
+        "Press {keys}");
+
+    public static readonly ToolDescriptor Scroll = new(
+        "ui.scroll",
+        "Scroll the active window, or a scrollable element in it (by its number from screen.read_window).",
+        ToolCategory.Input,
+        OperatingMode.CoPilot,
+        RiskLevel.Reversible,
+        [
+            new ArgumentSpec("direction", "up, down, left, or right.", MaxLength: 8, AllowedValues: ["up", "down", "left", "right"]),
+            ElementArgument with { Required = false },
+        ],
+        "Scroll {direction}");
+
+    public static readonly ToolDescriptor ListWindows = new(
+        "window.list",
+        "List the open windows (title, application, monitor, state), numbered for the window tools.",
+        ToolCategory.Observation,
+        OperatingMode.Companion,
+        RiskLevel.ReadOnly,
+        [],
+        "List open windows");
+
+    public static readonly ToolDescriptor FocusWindow = new(
+        "window.focus",
+        "Bring a window to the front, by its number from window.list.",
+        ToolCategory.WindowManagement,
+        OperatingMode.CoPilot,
+        RiskLevel.Reversible,
+        [WindowArgument],
+        "Bring window {window} to the front");
+
+    public static readonly ToolDescriptor ArrangeWindow = new(
+        "window.arrange",
+        "Minimize, restore, or maximize a window, or move it to another monitor, by its number from window.list.",
+        ToolCategory.WindowManagement,
+        OperatingMode.CoPilot,
+        RiskLevel.Reversible,
+        [
+            WindowArgument,
+            new ArgumentSpec("action", "minimize, restore, maximize, or move_to_monitor.", MaxLength: 16, AllowedValues: ["minimize", "restore", "maximize", "move_to_monitor"]),
+            new ArgumentSpec("monitor", "For move_to_monitor: the monitor number, 1 being the first.", Required: false, MaxLength: 2),
+        ],
+        "{action} window {window}");
+
     public static readonly ToolDescriptor ReadTextFile = new(
         "file.read_text",
         "Read a text file inside the folders the user has allowed.",
@@ -98,7 +183,11 @@ public static class ToolCatalog
         "Delete {path}");
 
     public static IReadOnlyList<ToolDescriptor> All { get; } =
-        [Say, ActiveWindow, ReadWindow, CaptureScreen, OpenUrl, LaunchApplication, ReadTextFile, CreateTextFile, DeleteFile];
+        [
+            Say, ActiveWindow, ReadWindow, CaptureScreen, ListWindows,
+            Click, SetText, PressKeys, Scroll, FocusWindow, ArrangeWindow,
+            OpenUrl, LaunchApplication, ReadTextFile, CreateTextFile, DeleteFile,
+        ];
 
     public static bool TryGet(string? name, out ToolDescriptor tool)
     {

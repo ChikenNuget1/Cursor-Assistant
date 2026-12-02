@@ -35,13 +35,21 @@ public static class DefaultPolicy
         "nordpass", "proton pass", "protonpass", "roboform", "keeper", "authy", "winauth",
     ];
 
-    /// <summary>Shells, script hosts, and system configuration tools. Removable only by an administrator's policy.</summary>
+    /// <summary>
+    /// Programs that are never launched or operated: shells and consoles, script hosts, the Start menu
+    /// and search (which can start anything), system configuration and security tools, process
+    /// managers, and remote-control clients. Removable only by an administrator's policy.
+    /// </summary>
     public static IReadOnlyList<string> BlockedApplications { get; } =
     [
-        "cmd", "powershell", "pwsh", "powershell_ise", "wt", "windowsterminal", "conhost", "bash", "wsl",
-        "wscript", "cscript", "mshta", "rundll32", "regsvr32", "regedit", "reg", "mmc", "msiexec",
-        "schtasks", "taskschd", "sc", "netsh", "bcdedit", "wmic", "msconfig", "control", "certmgr",
-        "systemsettings", "taskmgr",
+        "cmd", "powershell", "pwsh", "powershell_ise", "wt", "windowsterminal", "openconsole", "conhost",
+        "bash", "wsl", "mintty", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "regedit", "reg",
+        "mmc", "msiexec", "schtasks", "taskschd", "sc", "netsh", "bcdedit", "wmic", "msconfig", "control",
+        "certmgr", "systemsettings", "taskmgr", "resmon", "perfmon", "procexp", "procexp64", "eventvwr",
+        "sechealthui", "useraccountcontrolsettings", "systempropertiesadvanced",
+        "systempropertiescomputername", "systempropertiesprotection", "systempropertiesremote",
+        "systempropertiesperformance", "searchhost", "searchapp", "startmenuexperiencehost",
+        "mstsc", "msra", "quickassist",
     ];
 
     public static PolicyDocument Create()
@@ -90,6 +98,8 @@ public static class DefaultPolicy
             },
             BlockedApplications = [.. BlockedApplications],
             PrivateApplications = [.. PrivateApplications],
+            InteractiveApplications = [],
+            AllowPointerFallback = true,
             AllowedUrlSchemes = ["https", "http"],
             AllowPrivateNetworkUrls = false,
             AutoApproveSensitiveInOperatorMode = false,

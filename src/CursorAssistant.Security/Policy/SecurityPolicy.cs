@@ -50,6 +50,11 @@ public sealed class SecurityPolicy
     /// <summary>Applications whose windows are never observed. Built-in entries cannot be removed.</summary>
     public required IReadOnlySet<string> PrivateApplications { get; init; }
 
+    /// <summary>If not empty, the only applications the assistant may operate (click, type, press keys).</summary>
+    public required IReadOnlySet<string> InteractiveApplications { get; init; }
+
+    public required bool AllowPointerFallback { get; init; }
+
     public required IReadOnlySet<string> AllowedUrlSchemes { get; init; }
 
     public required bool AllowPrivateNetworkUrls { get; init; }
@@ -93,6 +98,8 @@ public sealed class SecurityPolicy
             AllowedApplications = document.AllowedApplications.ToDictionary(p => Normalize(p.Key), p => p.Value.Trim(), StringComparer.OrdinalIgnoreCase),
             BlockedApplications = blocked,
             PrivateApplications = privateApps,
+            InteractiveApplications = new HashSet<string>(document.InteractiveApplications.Select(Normalize), StringComparer.OrdinalIgnoreCase),
+            AllowPointerFallback = document.AllowPointerFallback,
             AllowedUrlSchemes = new HashSet<string>(
                 document.AllowedUrlSchemes.Where(s => s.Equals("http", StringComparison.OrdinalIgnoreCase) || s.Equals("https", StringComparison.OrdinalIgnoreCase)),
                 StringComparer.OrdinalIgnoreCase),

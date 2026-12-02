@@ -38,6 +38,15 @@ public sealed class PolicyDocument
     /// <summary>Applications whose windows the assistant never reads or captures.</summary>
     public List<string> PrivateApplications { get; set; } = [];
 
+    /// <summary>
+    /// Empty: the assistant may operate any application that is not blocked or private, asking every
+    /// time. Listed: only these, and Operator mode may skip approvals for them if the policy allows.
+    /// </summary>
+    public List<string> InteractiveApplications { get; set; } = [];
+
+    /// <summary>Whether the assistant may briefly borrow the mouse when an element has no accessible action.</summary>
+    public bool AllowPointerFallback { get; set; } = true;
+
     public List<string> AllowedUrlSchemes { get; set; } = [];
 
     public bool AllowPrivateNetworkUrls { get; set; }

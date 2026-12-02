@@ -24,6 +24,30 @@ public sealed class ValidatedAction
     public string Argument(string name) => Arguments[name];
 }
 
+/// <summary>
+/// What an action will actually do, worked out from the live screen before anything happens: a
+/// description for the approval dialog, the real risk (which may be higher than the tool's), or a
+/// refusal.
+/// </summary>
+public sealed record ActionPreview(string Summary, RiskLevel Risk)
+{
+    public string? Refusal { get; init; }
+
+    public DenialKind RefusalKind { get; init; } = DenialKind.InvalidArguments;
+
+    /// <summary>Ask the user even where the mode and policy would otherwise skip the approval.</summary>
+    public bool AlwaysAsk { get; init; }
+
+    public static ActionPreview Refuse(string reason, DenialKind kind = DenialKind.InvalidArguments) =>
+        new(string.Empty, RiskLevel.ReadOnly) { Refusal = reason, RefusalKind = kind };
+}
+
+/// <summary>Executors whose target is only known at run time implement this; the gateway calls it before asking the user.</summary>
+public interface IActionPreviewer
+{
+    Task<ActionPreview> PreviewAsync(ValidatedAction action, CancellationToken cancellationToken);
+}
+
 /// <summary>Carries out one tool. Implementations are registered at startup by trusted code.</summary>
 public interface IToolExecutor
 {

@@ -23,16 +23,106 @@ internal static unsafe class WindowInspector
         MonitorDescriptor? monitor = DisplayService.Describe(NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MonitorDefaultToNearest));
         bool isShell = className is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
         bool fullscreen = !isShell && monitor is not null && bounds.Covers(monitor.Bounds);
+        string processName = GetProcessName(processId);
+
+        // Store apps (Calculator, Settings, ...) live inside ApplicationFrameHost; policy decisions must
+        // use the hosted app's own process.
+        if (string.Equals(processName, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
+        {
+            nint core = FindWindowEx(hwnd, 0, "Windows.UI.Core.CoreWindow", null);
+            if (core != 0)
+            {
+                NativeMethods.GetWindowThreadProcessId(core, out uint hosted);
+                if (hosted != 0)
+                {
+                    processId = hosted;
+                    processName = GetProcessName(hosted);
+                }
+            }
+        }
 
         var snapshot = new WindowSnapshot(
             isShell ? "Desktop" : GetTitle(hwnd),
-            GetProcessName(processId),
+            processName,
             bounds,
             monitor?.DeviceName ?? "unknown",
             fullscreen);
 
         return new WindowInfo(hwnd, processId, className, snapshot);
     }
+
+    /// <summary>Visible, uncloaked, unowned top-level windows with titles, front to back. Excludes this process.</summary>
+    public static IReadOnlyList<WindowInfo> ListTopLevel()
+    {
+        var handles = new List<nint>();
+        var handle = System.Runtime.InteropServices.GCHandle.Alloc(handles);
+        try
+        {
+            EnumWindows(&Collect, System.Runtime.InteropServices.GCHandle.ToIntPtr(handle));
+        }
+        finally
+        {
+            handle.Free();
+        }
+
+        var windows = new List<WindowInfo>();
+        foreach (nint hwnd in handles)
+        {
+            if (GetWindow(hwnd, 4) != 0 || IsCloaked(hwnd) || NativeMethods.GetWindowTextLength(hwnd) == 0)
+            {
+                continue;
+            }
+
+            if (Describe(hwnd) is { } info && info.ProcessId != Environment.ProcessId && info.ClassName is not ("Progman" or "WorkerW" or "Shell_TrayWnd"))
+            {
+                windows.Add(info);
+            }
+        }
+
+        return windows;
+    }
+
+    public static bool IsMaximized(nint hwnd) => IsZoomed(hwnd);
+
+    /// <summary>Whether the window has a caption (title bar). Borderless fullscreen games do not.</summary>
+    public static bool HasTitleBar(nint hwnd)
+    {
+        const int GwlStyle = -16;
+        const long WsCaption = 0x00C00000;
+        return (GetWindowLongPtr(hwnd, GwlStyle) & WsCaption) == WsCaption;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern long GetWindowLongPtr(nint hwnd, int index);
+
+    private static bool IsCloaked(nint hwnd)
+    {
+        int cloaked = 0;
+        return NativeMethods.DwmGetWindowAttribute(hwnd, 14, &cloaked, sizeof(int)) == 0 && cloaked != 0;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    private static int Collect(nint hwnd, nint data)
+    {
+        if (System.Runtime.InteropServices.GCHandle.FromIntPtr(data).Target is List<nint> list && NativeMethods.IsWindowVisible(hwnd))
+        {
+            list.Add(hwnd);
+        }
+
+        return 1;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "FindWindowExW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern nint FindWindowEx(nint parent, nint childAfter, string? className, string? windowName);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int EnumWindows(delegate* unmanaged<nint, nint, int> callback, nint data);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetWindow(nint hwnd, uint command);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool IsZoomed(nint hwnd);
 
     private static string GetTitle(nint hwnd)
     {

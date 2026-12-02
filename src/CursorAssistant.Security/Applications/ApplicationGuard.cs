@@ -11,13 +11,51 @@ public sealed class ApplicationGuard
     private readonly IReadOnlyDictionary<string, string> _allowed;
     private readonly IReadOnlySet<string> _blocked;
     private readonly IReadOnlySet<string> _private;
+    private readonly IReadOnlySet<string> _interactive;
 
-    public ApplicationGuard(IReadOnlyDictionary<string, string> allowed, IReadOnlySet<string> blocked, IReadOnlySet<string>? privateApplications = null)
+    public ApplicationGuard(
+        IReadOnlyDictionary<string, string> allowed,
+        IReadOnlySet<string> blocked,
+        IReadOnlySet<string>? privateApplications = null,
+        IReadOnlySet<string>? interactiveApplications = null)
     {
         _allowed = allowed;
         _blocked = blocked;
         _private = privateApplications ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _interactive = interactiveApplications ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// Whether the assistant may click, type into, or press keys in windows of this process: any
+    /// application that is not blocked or private, or, if the policy lists interactive applications,
+    /// only those. Blocked and private applications are refused whatever the list says.
+    /// </summary>
+    public ApplicationCheck CheckInteraction(string processName)
+    {
+        string stem = ExecutableStem(processName);
+        if (IsPrivate(stem))
+        {
+            return new ApplicationCheck(false, stem, null, $"{processName} is private; I never look at or operate it.");
+        }
+
+        if (IsBlocked(stem))
+        {
+            return new ApplicationCheck(false, stem, null, $"{processName} is blocked by policy, so I can't operate it.");
+        }
+
+        if (_interactive.Count > 0 && !_interactive.Contains(stem))
+        {
+            return new ApplicationCheck(false, stem, null, $"I'm not allowed to operate {processName}. Applications I may operate: {string.Join(", ", _interactive.Order())}.");
+        }
+
+        return new ApplicationCheck(true, stem, null, "Allowed.");
+    }
+
+    /// <summary>
+    /// True only for applications the policy lists by name. Only those may have approvals skipped in
+    /// Operator mode; operating any other application always asks.
+    /// </summary>
+    public bool IsExplicitlyInteractive(string processName) => _interactive.Contains(ExecutableStem(processName));
 
     /// <summary>
     /// Whether the assistant must never observe a window of this process: no screenshots, no

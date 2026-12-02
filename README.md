@@ -4,11 +4,11 @@ A Windows desktop companion: a small animated character that lives on your deskt
 understands what is on screen, and can operate the computer for you, within limits you set and it
 cannot change.
 
-> **Status: Phase 3 of 8.** Phase 1 delivered the desktop companion, assistant cursor, window
+> **Status: Phase 4 of 8.** Phase 1 delivered the desktop companion, assistant cursor, window
 > awareness, emergency stop, and the permission/security layer. Phase 2 added conversation: push-to-talk
 > voice with local speech recognition, spoken replies, typed questions, and DeepSeek or Anthropic
-> Claude in a sandboxed agent process. Phase 3 adds screen awareness: the assistant can read the
-> window you're working in and, when it needs to, look at a screenshot of it.
+> Claude in a sandboxed agent process. Phase 3 added screen awareness. Phase 4 lets the assistant
+> operate apps you allow: press buttons, type, scroll, and arrange windows, asking you first.
 > See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Getting started
@@ -34,6 +34,14 @@ cannot change.
   It only looks when a request needs it, the SCREEN badge lights every time, password managers and
   credential prompts are never observed, and screenshots are never saved. Pause it any time from the
   companion or tray menu. To see exactly what it would see, use *Test the permission controller*.
+- **Operating apps** (Co-pilot mode and up): the assistant can press buttons, tick boxes, fill in
+  fields, press keys, scroll, and focus, minimize, maximize, or move windows between monitors. It
+  works through Windows accessibility, so your mouse and keyboard stay yours; its own cursor shows
+  where it is acting. It can operate any app except blocked ones (terminals, the Start menu, system
+  and security tools, password managers), fullscreen games, and windows showing its own files. It
+  asks before every action, and the approval dialog names the real button in the real app. Anything labelled Delete,
+  Send, Pay, and the like always asks, even in Operator mode. If accessibility can't do it, it borrows
+  your mouse or keyboard only after you've been idle, and stops the moment you touch them.
 
 - **Companion orb** that floats above your windows, never steals focus, can be dragged to any monitor,
   and remembers where you left it. Eight animated states (idle, listening, thinking, speaking,
@@ -87,6 +95,8 @@ an approval request. `--settings` opens the settings window at start.
   awareness, assistant cursor, a *Test the permission controller* submenu, previews, emergency stop,
   audit-log verification, hide, and quit.
 - **Drag** the orb anywhere.
+- To let it operate an app, switch to **Co-pilot** mode and ask, for example: "In Notepad, type a
+  heading that says Shopping list." It reads the window, then asks you to approve each step.
 - **Tray icon**: left-click to show the companion; right-click to ask, open settings, change mode or
   privacy, stop/resume, or quit.
 - Requests you make, and any tool results in the conversation, are processed by the AI provider you
@@ -97,6 +107,8 @@ an approval request. `--settings` opens the settings window at start.
   always refused.
 
 Data lives in `%LOCALAPPDATA%\CursorAssistant` (preferences, `logs\app.log`, `audit\audit.jsonl`).
+Settings files are sealed: if something edits them outside the app, the app ignores them, starts from
+safe defaults, and tells you.
 An optional administrator-protected policy goes in `%ProgramData%\CursorAssistant\policy.json`; start
 from [docs/policy.sample.json](docs/policy.sample.json).
 
@@ -109,7 +121,7 @@ src/CursorAssistant.Models     AI provider adapters: DeepSeek (OpenAI-compatible
 src/CursorAssistant.Broker     Sandboxed agent hosting and the model gateway (system prompt, settings)
 src/CursorAssistant.Agent      The sandboxed agent process (conversation and tool loop)
 src/CursorAssistant.Voice      Microphone capture, local Whisper STT, Windows TTS, model download
-src/CursorAssistant.Vision     Screen capture, blank-frame detection, UI Automation window reading
+src/CursorAssistant.Vision     Screen capture, blank-frame detection, UI Automation reading and actions
 src/CursorAssistant.App        WPF broker: companion, bubble, cursor, tray, settings, ask box, executors
 tests/CursorAssistant.Tests    Unit and integration tests
 docs/                          Architecture, security model, roadmap, ADRs, policy sample

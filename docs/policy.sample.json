@@ -16,6 +16,13 @@
     "screen.active_window",
     "screen.read_window",
     "screen.capture",
+    "window.list",
+    "ui.click",
+    "ui.set_text",
+    "ui.press_keys",
+    "ui.scroll",
+    "window.focus",
+    "window.arrange",
     "browser.open_url",
     "app.launch",
     "file.read_text",
@@ -56,13 +63,29 @@
     "paint": "mspaint.exe"
   },
 
-  // Never launched or targeted. The assistant itself, UAC, and credential prompts are always
-  // blocked in addition to this list.
+  // Applications the assistant may operate (click, type, press keys), by process name.
+  // Empty: any application that is not blocked or private, and it asks before every action there.
+  // Listed: only these applications, and Operator mode may skip approvals for them if
+  // autoApproveSensitiveInOperatorMode is true. Windows showing the assistant's own files and
+  // fullscreen games are never operated either way.
+  "interactiveApplications": [],
+
+  // When accessibility can't press a control, briefly borrow the real pointer (only after the user
+  // has been idle, and only if the control is visibly on top). Set to false to never touch the pointer.
+  "allowPointerFallback": true,
+
+  // Never launched or operated: shells, the Start menu and search, system and security tools,
+  // process managers, and remote-control clients. The assistant itself, UAC, and credential prompts
+  // are always blocked in addition to this list.
   "blockedApplications": [
-    "cmd", "powershell", "pwsh", "powershell_ise", "wt", "windowsterminal", "conhost", "bash", "wsl",
-    "wscript", "cscript", "mshta", "rundll32", "regsvr32", "regedit", "reg", "mmc", "msiexec",
-    "schtasks", "taskschd", "sc", "netsh", "bcdedit", "wmic", "msconfig", "control", "certmgr",
-    "systemsettings", "taskmgr"
+    "cmd", "powershell", "pwsh", "powershell_ise", "wt", "windowsterminal", "openconsole", "conhost",
+    "bash", "wsl", "mintty", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "regedit", "reg",
+    "mmc", "msiexec", "schtasks", "taskschd", "sc", "netsh", "bcdedit", "wmic", "msconfig", "control",
+    "certmgr", "systemsettings", "taskmgr", "resmon", "perfmon", "procexp", "procexp64", "eventvwr",
+    "sechealthui", "useraccountcontrolsettings", "systempropertiesadvanced",
+    "systempropertiescomputername", "systempropertiesprotection", "systempropertiesremote",
+    "systempropertiesperformance", "searchhost", "searchapp", "startmenuexperiencehost",
+    "mstsc", "msra", "quickassist"
   ],
 
   // Windows of these applications are never read, captured, or described. The assistant itself,

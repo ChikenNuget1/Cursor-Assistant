@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CursorAssistant.Security.Secrets;
 
 namespace CursorAssistant.Broker;
 
@@ -51,29 +52,46 @@ public sealed class AssistantSettings
         : $"{Provider}|{AnthropicModel}";
 }
 
+/// <summary>
+/// Saves settings as JSON with a seal (see <see cref="SettingsSeal"/>). A file changed outside the
+/// settings window is ignored in favour of the defaults, which send nothing anywhere unexpected.
+/// </summary>
 public sealed class AssistantSettingsStore
 {
+    private const string Purpose = "assistant-settings.v1";
+
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() },
     };
 
-    private readonly string _path;
+    private readonly SealedFile _file;
 
-    public AssistantSettingsStore(string directory)
+    public AssistantSettingsStore(string directory, SettingsSeal seal)
     {
         Directory.CreateDirectory(directory);
-        _path = Path.Combine(directory, "assistant-settings.json");
+        _file = new SealedFile(Path.Combine(directory, "assistant-settings.json"), Purpose, seal);
     }
+
+    /// <summary>How the last <see cref="Load"/> went; <see cref="SealedFileStatus.Tampered"/> means the file was ignored.</summary>
+    public SealedFileStatus LastLoadStatus { get; private set; } = SealedFileStatus.Missing;
 
     public AssistantSettings Load()
     {
         try
         {
-            if (File.Exists(_path))
+            SealedFileRead read = _file.Read();
+            LastLoadStatus = read.Status;
+            if (read.IsTrusted && read.Content is not null)
             {
-                return JsonSerializer.Deserialize<AssistantSettings>(File.ReadAllText(_path), Options) ?? new AssistantSettings();
+                AssistantSettings settings = JsonSerializer.Deserialize<AssistantSettings>(read.Content, Options) ?? new AssistantSettings();
+                if (read.Status == SealedFileStatus.Legacy)
+                {
+                    TrySave(settings);
+                }
+
+                return settings;
             }
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
@@ -83,10 +101,16 @@ public sealed class AssistantSettingsStore
         return new AssistantSettings();
     }
 
-    public void Save(AssistantSettings settings)
+    public void Save(AssistantSettings settings) => _file.Write(JsonSerializer.Serialize(settings, Options));
+
+    private void TrySave(AssistantSettings settings)
     {
-        string temp = _path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(settings, Options));
-        File.Move(temp, _path, overwrite: true);
+        try
+        {
+            Save(settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 }

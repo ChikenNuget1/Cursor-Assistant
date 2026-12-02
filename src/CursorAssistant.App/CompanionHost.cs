@@ -20,6 +20,7 @@ using CursorAssistant.Security.Audit;
 using CursorAssistant.Security.Gateway;
 using CursorAssistant.Security.Paths;
 using CursorAssistant.Security.Policy;
+using CursorAssistant.Security.Secrets;
 using CursorAssistant.Security.Tools;
 using Microsoft.Win32;
 
@@ -30,7 +31,7 @@ namespace CursorAssistant.App;
 /// emergency stop, gateway, audit log) and every window. The sandboxed agent process reaches the
 /// computer only through the sealed <see cref="IActionGateway"/>.
 /// </summary>
-internal sealed class CompanionHost : IDisposable, IAssistantPresenter
+internal sealed class CompanionHost : IDisposable, IAssistantPresenter, IAssistantPointer
 {
     private static readonly TimeSpan DefaultBubbleDuration = TimeSpan.FromSeconds(6);
 
@@ -58,6 +59,7 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter
 
     private CompanionState _activity = CompanionState.Idle;
     private CompanionState _agentActivity = CompanionState.Idle;
+    private DispatcherTimer? _pointerHide;
     private bool _listening;
     private bool _transcribing;
     private bool _speaking;
@@ -104,7 +106,16 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter
         _modes = new ModeController(_policy.MaximumMode, _policy.StartupMode, _elevated);
         _stop = new EmergencyStop();
         _audit = new AuditLog(Path.Combine(_locations.AuditDirectory, "audit.jsonl"));
-        _preferencesStore = new PreferencesStore(_locations.AppDataDirectory);
+        var secrets = new FallbackSecretStore(
+            new WindowsCredentialStore(),
+            new ProtectedFileSecretStore(Path.Combine(_locations.AppDataDirectory, "secrets")));
+        var seal = SettingsSeal.Open(secrets);
+        if (!seal.IsAvailable)
+        {
+            AppLog.Warn("No secret store accepted the settings key, so settings files load unverified.");
+        }
+
+        _preferencesStore = new PreferencesStore(_locations.AppDataDirectory, seal);
         _preferences = _preferencesStore.Load();
 
         _orb = new OrbAppearance();
@@ -117,7 +128,15 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter
         _foreground = new ForegroundWindowTracker();
 
         BuildGateway();
-        _assistant = new AssistantRuntime(_locations, _gateway, _modes, _stop, _audit, _dispatcher, this);
+        _assistant = new AssistantRuntime(_locations, secrets, seal, _gateway, _modes, _stop, _audit, _dispatcher, this);
+        if (_preferencesStore.TamperDetected || _assistant.SettingsTamperDetected)
+        {
+            _audit.Record("settings_tamper_detected", new Dictionary<string, string?>
+            {
+                ["preferences"] = _preferencesStore.TamperDetected.ToString(),
+                ["assistantSettings"] = _assistant.SettingsTamperDetected.ToString(),
+            });
+        }
 
         _audit.Record("startup", new Dictionary<string, string?>
         {
@@ -229,6 +248,54 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter
         RefreshVisuals();
     }
 
+    // ---- IAssistantPointer ----------------------------------------------------------------------
+
+    /// <summary>Glides the assistant's own pointer to where it is about to act (never the user's).</summary>
+    public Task PointAtAsync(ScreenPoint point, CancellationToken cancellationToken) =>
+        _dispatcher.InvokeAsync(async () =>
+        {
+            if (!_preferences.ShowAssistantCursor)
+            {
+                return;
+            }
+
+            if (!_cursor.IsVisible || _cursor.Opacity < 1)
+            {
+                _cursor.ShowAt(_companion.Bounds.Center);
+            }
+
+            KeepPointerFor(TimeSpan.FromSeconds(75));
+            try
+            {
+                await _cursor.GlideToAsync(point, TimeSpan.FromMilliseconds(600), cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }).Task.Unwrap();
+
+    public Task PulseAsync() =>
+        _dispatcher.InvokeAsync(() =>
+        {
+            if (_cursor.IsVisible)
+            {
+                _cursor.PulseClick();
+                KeepPointerFor(TimeSpan.FromSeconds(3));
+            }
+        }).Task;
+
+    private void KeepPointerFor(TimeSpan duration)
+    {
+        _pointerHide?.Stop();
+        _pointerHide = new DispatcherTimer { Interval = duration };
+        _pointerHide.Tick += (_, _) =>
+        {
+            _pointerHide?.Stop();
+            _cursor.HideCursor();
+        };
+        _pointerHide.Start();
+    }
+
     // ---- User controls (trusted UI only) --------------------------------------------------------
 
     public void SetModeByUser(OperatingMode mode)
@@ -330,9 +397,18 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter
         _gateway = new ActionGateway(controller, _modes, _stop, confirmation, _audit, () => _preferences.ScreenAwarenessEnabled);
         _gateway.Register(new SayExecutor(_dispatcher, text => Say(text, null)));
         var observation = new ScreenObservation(_dispatcher, _foreground, controller.Applications, _orb.FlashScreenIndicator);
+        var session = new InteractionSession();
+        var interaction = new InteractionServices(_dispatcher, observation, session, controller, this);
         _gateway.Register(new ActiveWindowExecutor(observation));
-        _gateway.Register(new ReadWindowExecutor(observation));
+        _gateway.Register(new ReadWindowExecutor(observation, session));
         _gateway.Register(new CaptureScreenExecutor(observation));
+        _gateway.Register(new ListWindowsExecutor(interaction));
+        _gateway.Register(new ClickExecutor(interaction, _policy.AllowPointerFallback));
+        _gateway.Register(new SetTextExecutor(interaction));
+        _gateway.Register(new PressKeysExecutor(interaction));
+        _gateway.Register(new ScrollExecutor(interaction));
+        _gateway.Register(new WindowExecutor(interaction, ToolCatalog.FocusWindow));
+        _gateway.Register(new WindowExecutor(interaction, ToolCatalog.ArrangeWindow));
         _gateway.Register(new OpenUrlExecutor());
         _gateway.Register(new LaunchApplicationExecutor(_policy.AllowedApplications));
         _gateway.Seal();
@@ -367,6 +443,13 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter
         if (_hotkeyProblem is not null)
         {
             notes.Add($"The emergency stop hotkey is unavailable ({_hotkeyProblem}). Use my menu or the tray icon instead.");
+        }
+
+        if (_preferencesStore.TamperDetected || _assistant is { SettingsTamperDetected: true })
+        {
+            notes.Add("My settings files were changed outside Settings, so I ignored them and started from safe defaults" +
+                (_preferencesStore.TamperDetected ? " with screen awareness paused" : string.Empty) +
+                ". Check Settings before continuing.");
         }
 
         if (notes.Count > 0)

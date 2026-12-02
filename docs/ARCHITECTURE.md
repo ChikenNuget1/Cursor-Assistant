@@ -256,7 +256,31 @@ applications, light the SCREEN badge, and stop when screen awareness is paused. 
 assistant's own windows, are kept in memory only, and are refused when blank (protected content or
 exclusive fullscreen) so the model asks instead of guessing.
 
-### 6.2 Voice
+### 6.2 Operating applications
+
+From Co-pilot mode the assistant can act in other applications ([ADR 0007](adr/0007-operating-applications.md)):
+
+| Tool | What it does | Risk |
+|---|---|---|
+| `ui.click` | Presses a numbered control from the last reading (invoke, toggle, select, expand) | Sensitive; destructive if the label says Delete, Send, Pay, ... |
+| `ui.set_text` | Puts text into a numbered field (value pattern, read back) | Sensitive; destructive when it replaces a document's text |
+| `ui.press_keys` | Presses one allowlisted key or shortcut | Sensitive |
+| `ui.scroll` | Scrolls the window or a numbered area | Reversible |
+| `window.list` / `window.focus` / `window.arrange` | Lists, brings forward, minimizes, maximizes, restores, or moves windows between monitors | Read-only / reversible |
+
+The flow adds one step to section 4.1: before asking the user, the gateway asks the executor for a
+**preview**. The executor resolves the live window and element (same window as the reading, at most
+three minutes old, control not renamed), checks the blocked list, the protected-window rules
+(windows showing the assistant's own files, fullscreen games), and the typed-text rules,
+points the assistant cursor at the target, and returns a summary and risk for the dialog. Just before
+acting it checks again that the window is still in front and the control unchanged.
+
+Actions use UI Automation patterns, so the user's pointer and focus are untouched. When a control has
+no pattern, the executor may borrow the real pointer or keyboard (`SendInput`), but only after the
+user has been idle for 0.9 s, only on the window actually under the click point, with the pointer put
+back, and typing stops the moment the user touches a key or the mouse.
+
+### 6.3 Voice
 
 Push-to-talk (Raw Input sink, so it works while a game has focus) records 16 kHz mono audio only while
 the key is held. Whisper small transcribes it locally on the GPU through Vulkan (CPU fallback); audio
@@ -323,9 +347,13 @@ chain with the user's privileges. Phase 8 moves logging to a small Windows servi
 own account, out of the user's write reach.
 
 ### 7.8 Confirmation spoofing
-The broker's input executors refuse to target the broker's own windows, but another process running
-as the user could synthesize clicks. Phase 4 adds injected-input rejection to the confirmation dialog
-(low-level hook `LLMHF_INJECTED` / `LLKHF_INJECTED`) and randomizes its button layout.
+The broker's input executors never target the broker's own windows, and a borrowed click is refused
+if anything (including the dialog) covers the target. Beyond that, the Allow button exposes no UI
+Automation Invoke pattern, presses in the first 0.7 s are ignored, and a press that the low-level hook
+reports as injected (`LLMHF_INJECTED` / `LLKHF_INJECTED`) is treated as a refusal. Another process
+running as the user could still drive the dialog through means Windows does not flag as injected
+(for example a kernel-mode or accessibility-privileged tool); the installed layout and Phase 8's
+adversarial testing are the remaining controls.
 
 ### 7.9 Speech
 Windows' free-form dictation API needs Microsoft's online speech service, so local Whisper was chosen

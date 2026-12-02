@@ -123,6 +123,8 @@ public sealed class PolicyLoaderTests : IDisposable
         Assert.Equal(defaults.BlockedApplications, sample.BlockedApplications);
         Assert.Equal(defaults.AllowedApplications.OrderBy(p => p.Key), sample.AllowedApplications.OrderBy(p => p.Key));
         Assert.Equal(defaults.DeniedRoots.Count, sample.DeniedRoots.Count);
+        Assert.Equal(defaults.InteractiveApplications, sample.InteractiveApplications);
+        Assert.Equal(defaults.AllowPointerFallback, sample.AllowPointerFallback);
         Assert.Equal(defaults.EmergencyStopHotkey, sample.EmergencyStopHotkey);
     }
 

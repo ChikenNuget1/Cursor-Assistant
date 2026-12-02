@@ -60,7 +60,7 @@ public sealed class PermissionController
         Policy = policy;
         Paths = new PathGuard(resolver, policy.ReadRoots, policy.WriteRoots, policy.DeniedRoots, policy.ProtectedRoots);
         Urls = new UrlGuard(policy.AllowedUrlSchemes, policy.AllowPrivateNetworkUrls);
-        Applications = new ApplicationGuard(policy.AllowedApplications, policy.BlockedApplications, policy.PrivateApplications);
+        Applications = new ApplicationGuard(policy.AllowedApplications, policy.BlockedApplications, policy.PrivateApplications, policy.InteractiveApplications);
     }
 
     public SecurityPolicy Policy { get; }
@@ -107,17 +107,18 @@ public sealed class PermissionController
                 tool);
         }
 
-        if (tool.Category == ToolCategory.Observation && !context.ObservationEnabled)
+        // Operating apps depends on reading them, so pausing screen awareness pauses that too.
+        if (tool.Category is ToolCategory.Observation or ToolCategory.Input or ToolCategory.WindowManagement && !context.ObservationEnabled)
         {
-            return PermissionDecision.Deny(DenialKind.ObservationPaused, "The user has paused screen awareness.", tool);
+            return PermissionDecision.Deny(
+                DenialKind.ObservationPaused,
+                tool.Category == ToolCategory.Observation
+                    ? "The user has paused screen awareness."
+                    : "The user has paused screen awareness, which also pauses operating apps.",
+                tool);
         }
 
-        bool needsConfirmation = tool.Risk switch
-        {
-            RiskLevel.ReadOnly or RiskLevel.Reversible => false,
-            RiskLevel.Sensitive => !(effectiveMode == OperatingMode.Operator && Policy.AutoApproveSensitiveInOperatorMode),
-            _ => true,
-        };
+        bool needsConfirmation = RequiresConfirmation(tool.Risk, effectiveMode);
 
         string summary = tool.Summarize(normalized);
         return new PermissionDecision(
@@ -128,6 +129,17 @@ public sealed class PermissionController
             normalized,
             summary);
     }
+
+    /// <summary>
+    /// Whether an action at this risk needs the user's approval in this mode. Destructive actions
+    /// always do; sensitive ones do unless the policy auto-approves them in Operator mode.
+    /// </summary>
+    public bool RequiresConfirmation(RiskLevel risk, OperatingMode mode) => risk switch
+    {
+        RiskLevel.ReadOnly or RiskLevel.Reversible => false,
+        RiskLevel.Sensitive => !(OperatingModeExtensions.Min(mode, Policy.MaximumMode) == OperatingMode.Operator && Policy.AutoApproveSensitiveInOperatorMode),
+        _ => true,
+    };
 
     private PermissionDecision? ValidateArguments(ActionRequest request, ToolDescriptor tool, out Dictionary<string, string> normalized)
     {
