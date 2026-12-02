@@ -32,3 +32,17 @@ where needed.
 - Resource arguments are canonicalized by their guard before any check; executors use the canonical
   value, never the raw text.
 - Security changes need tests in `tests/CursorAssistant.Tests/Security`.
+- `CursorAssistant.Agent` references only `Core`. Never give it provider SDKs, file access, UI, or a
+  new pipe message type that carries authority; the protocol in `Core/Agent/AgentProtocol.cs` is the
+  whole vocabulary.
+- The system prompt, provider settings, and API keys live in the broker (`Broker/ModelGateway.cs`,
+  `SystemPrompt.md`, Credential Manager). Keys are never logged, audited, or sent to the agent.
+- Never log conversation text or transcripts in `AppLog`.
+
+## Testing notes
+
+- `AgentSandboxTests` launch the real agent executable in the real sandbox.
+- `WhisperIntegrationTests` run only when the speech model is installed in
+  `%LOCALAPPDATA%\CursorAssistant\models`.
+- Credential Manager can be unavailable in sandboxed shells (`cmdkey` fails with error 8); the
+  credential test reports that instead of failing.
