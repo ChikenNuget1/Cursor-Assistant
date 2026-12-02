@@ -1,0 +1,21 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- WinExe: no console window. The agent has no UI of its own. -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>CursorAssistant.Agent</RootNamespace>
+    <AssemblyName>CursorAssistant.Agent</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Deliberately references only Core: the agent contains no provider, file, or UI code. -->
+    <ProjectReference Include="..\CursorAssistant.Core\CursorAssistant.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CursorAssistant.Tests" />
+  </ItemGroup>
+
+</Project>
