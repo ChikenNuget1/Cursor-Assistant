@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 
 namespace CursorAssistant.Tests.Vision;
 
+[Collection(DesktopUiCollection.Name)]
 public sealed class ScreenImageTests(ITestOutputHelper output)
 {
     [Theory]
@@ -158,6 +159,7 @@ public sealed class ScreenImageTests(ITestOutputHelper output)
     }
 }
 
+[Collection(DesktopUiCollection.Name)]
 public sealed class WindowTextReaderTests
 {
     [Fact]

@@ -39,8 +39,11 @@ internal sealed class ActiveWindowExecutor(ScreenObservation observation) : IToo
     }
 }
 
-/// <summary>Reads the active window's text and controls through UI Automation, off the UI thread.</summary>
-internal sealed class ReadWindowExecutor(ScreenObservation observation) : IToolExecutor
+/// <summary>
+/// Reads the active window's text and controls through UI Automation, off the UI thread, and
+/// remembers the numbered elements so the ui tools can act on them.
+/// </summary>
+internal sealed class ReadWindowExecutor(ScreenObservation observation, InteractionSession session) : IToolExecutor
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(4);
 
@@ -70,6 +73,7 @@ internal sealed class ReadWindowExecutor(ScreenObservation observation) : IToolE
             return ActionResult.Failure(action.RequestId, (reading.Problem ?? "Nothing readable was found.") + " Try screen.capture instead.");
         }
 
+        session.SetReading(target.Window, reading);
         string source = target.Window.Snapshot.Describe();
         return ActionResult.Success(
             action.RequestId,

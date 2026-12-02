@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using CursorAssistant.App.Diagnostics;
+using CursorAssistant.Security.Secrets;
 
 namespace CursorAssistant.App.Settings;
 
@@ -25,24 +26,46 @@ internal sealed class UserPreferences
     public bool ScreenAwarenessEnabled { get; set; } = true;
 }
 
+/// <summary>
+/// Saves preferences with a seal (see <see cref="SettingsSeal"/>). If the file was changed outside the
+/// app, it is ignored and the assistant starts with screen awareness paused, so tampering can never
+/// switch observation back on.
+/// </summary>
 internal sealed class PreferencesStore
 {
+    private const string Purpose = "preferences.v1";
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
-    private readonly string _path;
+    private readonly SealedFile _file;
 
-    public PreferencesStore(string directory)
+    public PreferencesStore(string directory, SettingsSeal seal)
     {
         Directory.CreateDirectory(directory);
-        _path = Path.Combine(directory, "preferences.json");
+        _file = new SealedFile(Path.Combine(directory, "preferences.json"), Purpose, seal);
     }
+
+    public bool TamperDetected { get; private set; }
 
     public UserPreferences Load()
     {
         try
         {
-            if (File.Exists(_path))
+            SealedFileRead read = _file.Read();
+            if (read.Status == SealedFileStatus.Tampered)
             {
-                return JsonSerializer.Deserialize<UserPreferences>(File.ReadAllText(_path), Options) ?? new UserPreferences();
+                TamperDetected = true;
+                AppLog.Warn("Preferences were changed outside the app and were ignored; screen awareness starts paused.");
+                return new UserPreferences { ScreenAwarenessEnabled = false };
+            }
+
+            if (read.Content is not null)
+            {
+                UserPreferences preferences = JsonSerializer.Deserialize<UserPreferences>(read.Content, Options) ?? new UserPreferences();
+                if (read.Status == SealedFileStatus.Legacy)
+                {
+                    Save(preferences);
+                }
+
+                return preferences;
             }
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
@@ -57,9 +80,7 @@ internal sealed class PreferencesStore
     {
         try
         {
-            string temp = _path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(preferences, Options));
-            File.Move(temp, _path, overwrite: true);
+            _file.Write(JsonSerializer.Serialize(preferences, Options));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

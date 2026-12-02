@@ -22,6 +22,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="CursorAssistant.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\CursorAssistant.Core\CursorAssistant.Core.csproj" />
     <ProjectReference Include="..\CursorAssistant.Security\CursorAssistant.Security.csproj" />
     <ProjectReference Include="..\CursorAssistant.Broker\CursorAssistant.Broker.csproj" />

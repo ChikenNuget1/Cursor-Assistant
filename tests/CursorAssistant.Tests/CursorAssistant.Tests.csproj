@@ -30,6 +30,7 @@
     <ProjectReference Include="..\..\src\CursorAssistant.Agent\CursorAssistant.Agent.csproj" />
     <ProjectReference Include="..\..\src\CursorAssistant.Voice\CursorAssistant.Voice.csproj" />
     <ProjectReference Include="..\..\src\CursorAssistant.Vision\CursorAssistant.Vision.csproj" />
+    <ProjectReference Include="..\..\src\CursorAssistant.App\CursorAssistant.App.csproj" />
   </ItemGroup>
 
 </Project>

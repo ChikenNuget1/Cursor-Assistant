@@ -69,6 +69,8 @@ internal sealed class AssistantRuntime : ISettingsHost, IAsyncDisposable
 
     public AssistantRuntime(
         TrustedLocations locations,
+        FallbackSecretStore secrets,
+        SettingsSeal seal,
         IActionGateway actions,
         ModeController modes,
         EmergencyStop stop,
@@ -82,11 +84,14 @@ internal sealed class AssistantRuntime : ISettingsHost, IAsyncDisposable
         _audit = audit;
         _dispatcher = dispatcher;
         _ui = ui;
-        _secrets = new FallbackSecretStore(
-            new WindowsCredentialStore(),
-            new ProtectedFileSecretStore(Path.Combine(locations.AppDataDirectory, "secrets")));
-        _settingsStore = new AssistantSettingsStore(locations.AppDataDirectory);
+        _secrets = secrets;
+        _settingsStore = new AssistantSettingsStore(locations.AppDataDirectory, seal);
         _settings = _settingsStore.Load();
+        if (_settingsStore.LastLoadStatus == SealedFileStatus.Tampered)
+        {
+            AppLog.Warn("Assistant settings were changed outside the settings window and were ignored; using defaults.");
+        }
+
         _modelPath = Path.Combine(locations.AppDataDirectory, "models", SpeechModels.Small.FileName);
         _whisper = new WhisperTranscriber(_modelPath, _settings.SpeechLanguage);
         _speech.Configure(_settings.VoiceName, _settings.SpeechRate);
@@ -115,6 +120,9 @@ internal sealed class AssistantRuntime : ISettingsHost, IAsyncDisposable
     public string ProviderName => ModelGateway.ProviderDisplayName(_settings.Provider);
 
     public bool IsBusy => _turnId is not null || _speaking;
+
+    /// <summary>True if the settings file had been edited outside the settings window and was ignored.</summary>
+    public bool SettingsTamperDetected => _settingsStore.LastLoadStatus == SealedFileStatus.Tampered;
 
     // ---- ISettingsHost ------------------------------------------------------------------------
 
