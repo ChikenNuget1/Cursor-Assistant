@@ -18,6 +18,7 @@ public sealed class AgentSession
 {
     public const int MaxModelCallsPerTurn = 8;
     public const int MaxHistoryMessages = 400;
+    public const int MaxHistoryImages = 12;
     public const int MaxIdenticalFailures = 2;
 
     private readonly IMessageChannel _link;
@@ -269,7 +270,7 @@ public sealed class AgentSession
             failures[key] = failures.GetValueOrDefault(key) + 1;
         }
 
-        return ChatMessage.ToolResult(call.Id, FormatOutcome(outcome), failed);
+        return ChatMessage.ToolResult(call.Id, FormatOutcome(outcome), failed, outcome.Images);
     }
 
     /// <summary>Tool output is wrapped and labelled so the model treats it as data, never as instructions.</summary>
@@ -357,10 +358,13 @@ public sealed class AgentSession
         }
     }
 
-    /// <summary>Starts a fresh conversation when it grows too long, at a user-message boundary.</summary>
+    /// <summary>
+    /// Starts a fresh conversation when it grows too long (messages or screenshots), at a user-message
+    /// boundary. The history is never edited in place, so provider-native content stays valid.
+    /// </summary>
     private void TrimHistory()
     {
-        if (_history.Count <= MaxHistoryMessages)
+        if (_history.Count <= MaxHistoryMessages && _history.Sum(m => m.Images.Count) <= MaxHistoryImages)
         {
             return;
         }

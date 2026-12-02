@@ -53,13 +53,28 @@ public sealed class ModelGateway : IModelGateway
         IReadOnlyList<ChatMessage> messages,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        IChatModel model = CreateModel(_settings());
-        var request = new ModelRequest(BuildSystemPrompt(_mode(), DateTime.Now), messages, _tools());
+        AssistantSettings settings = _settings();
+        IChatModel model = CreateModel(settings);
+        var request = new ModelRequest(BuildSystemPrompt(_mode(), DateTime.Now), messages, ToolsFor(settings, _tools()));
         await foreach (ModelStreamEvent streamEvent in model.StreamAsync(request, cancellationToken).ConfigureAwait(false))
         {
             yield return streamEvent;
         }
     }
+
+    /// <summary>
+    /// Whether the selected model accepts images. All current Claude models do; of DeepSeek's API
+    /// models only the Flash line does (V4 Pro does not).
+    /// </summary>
+    public static bool SupportsImages(AssistantSettings settings) =>
+        settings.Provider == AiProvider.Anthropic
+        || settings.DeepSeekModel.Contains("flash", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Tools offered to the model: screenshots are left out when it could not see them.</summary>
+    public static IReadOnlyList<ToolDescriptor> ToolsFor(AssistantSettings settings, IReadOnlyList<ToolDescriptor> available) =>
+        SupportsImages(settings)
+            ? available
+            : [.. available.Where(t => t.Name != Security.Tools.ToolCatalog.CaptureScreen.Name)];
 
     /// <summary>The trusted prompt plus a short context block. Only the date (not the time) varies, to keep prompt caching effective.</summary>
     public static string BuildSystemPrompt(OperatingMode mode, DateTime now)
@@ -98,7 +113,8 @@ public sealed class ModelGateway : IModelGateway
                     settings.DeepSeekModel,
                     deepSeekKey,
                     MaxTokens: 8192,
-                    ReasoningEffort: settings.DeepSeekReasoning));
+                    ReasoningEffort: settings.DeepSeekReasoning,
+                    SupportsImages: SupportsImages(settings)));
         }
     }
 

@@ -329,7 +329,10 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter
 
         _gateway = new ActionGateway(controller, _modes, _stop, confirmation, _audit, () => _preferences.ScreenAwarenessEnabled);
         _gateway.Register(new SayExecutor(_dispatcher, text => Say(text, null)));
-        _gateway.Register(new ActiveWindowExecutor(_dispatcher, _foreground.Snapshot, _orb.FlashScreenIndicator));
+        var observation = new ScreenObservation(_dispatcher, _foreground, controller.Applications, _orb.FlashScreenIndicator);
+        _gateway.Register(new ActiveWindowExecutor(observation));
+        _gateway.Register(new ReadWindowExecutor(observation));
+        _gateway.Register(new CaptureScreenExecutor(observation));
         _gateway.Register(new OpenUrlExecutor());
         _gateway.Register(new LaunchApplicationExecutor(_policy.AllowedApplications));
         _gateway.Seal();
@@ -629,6 +632,8 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter
     {
         string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         yield return ("What window am I in?", () => Request(ToolCatalog.ActiveWindow.Name));
+        yield return ("Read my active window (what the AI would see)", () => Request(ToolCatalog.ReadWindow.Name));
+        yield return ("Screenshot my active window (kept in memory only)", () => Request(ToolCatalog.CaptureScreen.Name));
         yield return ("Say hello", () => Request(ToolCatalog.Say.Name, ("text", "Hello! This message went through the permission controller.")));
         yield return ("Open the .NET docs (needs Co-pilot)", () => Request(ToolCatalog.OpenUrl.Name, ("url", "https://learn.microsoft.com/dotnet/")));
         yield return ("Launch Notepad (needs Co-pilot and your approval)", () => Request(ToolCatalog.LaunchApplication.Name, ("application", "notepad")));
@@ -661,7 +666,17 @@ internal sealed class CompanionHost : IDisposable, IAssistantPresenter
                 _ => "failed",
             };
             string body = result.Output is null ? result.Message : $"{result.Message}\n{result.Output}";
-            Say(body, $"{label}: {outcome}", TimeSpan.FromSeconds(9));
+            if (body.Length > 700)
+            {
+                body = body[..700] + "...";
+            }
+
+            if (result.Images.Count > 0)
+            {
+                body += "\n(The image stays in memory and is discarded; nothing is saved.)";
+            }
+
+            Say(body, $"{label}: {outcome}", TimeSpan.FromSeconds(12));
         }
         catch (Exception ex)
         {

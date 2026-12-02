@@ -10,12 +10,20 @@ public sealed class ApplicationGuard
 {
     private readonly IReadOnlyDictionary<string, string> _allowed;
     private readonly IReadOnlySet<string> _blocked;
+    private readonly IReadOnlySet<string> _private;
 
-    public ApplicationGuard(IReadOnlyDictionary<string, string> allowed, IReadOnlySet<string> blocked)
+    public ApplicationGuard(IReadOnlyDictionary<string, string> allowed, IReadOnlySet<string> blocked, IReadOnlySet<string>? privateApplications = null)
     {
         _allowed = allowed;
         _blocked = blocked;
+        _private = privateApplications ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// Whether the assistant must never observe a window of this process: no screenshots, no
+    /// accessibility reads, no titles. Password managers and Windows credential prompts, for example.
+    /// </summary>
+    public bool IsPrivate(string processNameOrStem) => _private.Contains(ExecutableStem(processNameOrStem));
 
     public ApplicationCheck CheckLaunch(string? requestedName)
     {

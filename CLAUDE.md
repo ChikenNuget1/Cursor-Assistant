@@ -44,6 +44,11 @@ where needed.
 - `AgentSandboxTests` launch the real agent executable in the real sandbox.
 - `WhisperIntegrationTests` run only when the speech model is installed in
   `%LOCALAPPDATA%\CursorAssistant\models`.
+- Vision tests capture a small region of the real screen into memory, read an off-screen WPF test
+  window through UI Automation, and briefly show a 120 px magenta square in the top-left corner to
+  prove capture exclusion works.
+- Observation tools must go through `ScreenObservation` (target resolution, private-app refusal,
+  SCREEN badge, own-window exclusion). Never write captures or window text to disk or logs.
 - Credential Manager on the development machine refuses all writes (Win32 error 8; it is full of
   Xbox `XblGrts` tokens). The credential test reports that instead of failing, and the app falls
   back to `ProtectedFileSecretStore` (DPAPI files).

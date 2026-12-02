@@ -51,7 +51,7 @@ Supporting choices, made when each phase needs them rather than up front:
 |---|---|---|
 | UI automation | UI Automation (COM `IUIAutomation`) patterns first; `SendInput` only as a fallback | 4 |
 | Window awareness | `SetWinEventHook` (out-of-context, no injection) + `QueryFullProcessImageName` | 1 |
-| Screen capture | Windows.Graphics.Capture for a single window or monitor, on demand only | 3 |
+| Screen capture | GDI capture of what the user sees, on demand only ([ADR 0006](adr/0006-on-demand-gdi-capture.md)); Windows.Graphics.Capture if continuous or occluded capture is ever needed | 3 |
 | Push-to-talk | Raw Input (`RIDEV_INPUTSINK`) for key down/up while another app has focus | 2 |
 | Speech-to-text / TTS | `ISpeechToText` / `ITextToSpeech` abstractions; Windows built-in engines first, cloud or local Whisper behind the same interface | 2 |
 | AI model | `IChatModel` provider abstraction; first provider is the Anthropic Messages API (official C# SDK), manual tool loop so every tool call passes the local permission controller | 2 |
@@ -151,7 +151,8 @@ src/
                               References only Core: it contains no provider, file, or UI code.
   CursorAssistant.Voice       Microphone capture, local Whisper STT, Windows TTS, sentence chunking,
                               local voice commands, verified model download.
-  CursorAssistant.Vision      (Phase 3) Capture, UI Automation tree extraction, context packaging.
+  CursorAssistant.Vision      Screen capture, downscaling and blank-frame analysis, UI Automation
+                              window reading. Loaded only by the broker.
   CursorAssistant.Research    (Phase 5) Search, page extraction, source grading, research panel.
 tests/
   CursorAssistant.Tests       Unit tests; security code is the priority.
@@ -239,7 +240,23 @@ Companion mode. The app starts in Companion mode every time.
   results. This is a mitigation, not the defence: the defence is that no tool exists that could grant
   authority.
 
-### 6.1 Voice
+### 6.1 Screen awareness
+
+The assistant never watches the screen. It looks only when a request needs it, through three
+observation tools that run in the broker:
+
+| Tool | What it returns | Notes |
+|---|---|---|
+| `screen.active_window` | Title, application, monitor | Cheapest |
+| `screen.read_window` | Control names and values, and the visible text of the focused document, via UI Automation | Preferred for text; nothing visual leaves the PC |
+| `screen.capture` | A JPEG of the active window or its monitor, at most 1568 px / 1.15 MP | Offered only to models that can see images |
+
+All three target the window the user is working in (never the assistant's own), refuse private
+applications, light the SCREEN badge, and stop when screen awareness is paused. Captures hide the
+assistant's own windows, are kept in memory only, and are refused when blank (protected content or
+exclusive fullscreen) so the model asks instead of guessing.
+
+### 6.2 Voice
 
 Push-to-talk (Raw Input sink, so it works while a game has focus) records 16 kHz mono audio only while
 the key is held. Whisper small transcribes it locally on the GPU through Vulkan (CPU fallback); audio

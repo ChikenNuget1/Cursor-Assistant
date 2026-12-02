@@ -27,6 +27,9 @@ public sealed record ActionResult(Guid RequestId, ActionStatus Status, string Me
 {
     public bool IsSuccess => Status == ActionStatus.Succeeded;
 
+    /// <summary>Images produced by the action (for example a screenshot), passed to the model with the result.</summary>
+    public IReadOnlyList<Conversation.ImageAttachment> Images { get; init; } = [];
+
     public static ActionResult Success(Guid requestId, string message, string? output = null) =>
         new(requestId, ActionStatus.Succeeded, message, output);
 

@@ -124,7 +124,13 @@ internal sealed unsafe class ForegroundWindowTracker : IDisposable
     }
 
     /// <summary>A fresh description of the window the user is working in, or null if none is known.</summary>
-    public WindowSnapshot? Snapshot()
+    public WindowSnapshot? Snapshot() => Target()?.Snapshot;
+
+    /// <summary>
+    /// The window the user is working in, freshly described. If the broker's own UI is in front (for
+    /// example its menu), this is the last window the user used before it. Never one of our windows.
+    /// </summary>
+    public WindowInfo? Target()
     {
         WindowInfo? info = WindowInspector.Describe(NativeMethods.GetForegroundWindow());
         if (info is null || info.ProcessId == Environment.ProcessId)
@@ -132,7 +138,7 @@ internal sealed unsafe class ForegroundWindowTracker : IDisposable
             info = Current is null ? null : WindowInspector.Describe(Current.Handle);
         }
 
-        return info?.Snapshot;
+        return info is null || info.ProcessId == Environment.ProcessId ? null : info;
     }
 
     public void Dispose()

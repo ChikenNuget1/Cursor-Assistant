@@ -72,6 +72,22 @@ public sealed class AgentSessionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Screenshots_from_tools_reach_the_next_model_call()
+    {
+        await NextOf<AgentReady>();
+        await Send(new UserTurn("t1", "what's this error?", "voice"));
+        ModelCall first = await NextOf<ModelCall>();
+        await Send(new ModelStreamCompleted(first.RequestId, Assistant(string.Empty, new ToolCall("c1", "screen.capture", "{}")), StopReasons.ToolUse));
+
+        ToolCallRequest request = await NextOf<ToolCallRequest>();
+        await Send(new ToolOutcome(request.CallId, ActionStatus.Succeeded, "Captured the active window.", null, [new ImageAttachment("image/jpeg", "AAEC")]));
+
+        ModelCall second = await NextOf<ModelCall>();
+        ImageAttachment image = Assert.Single(second.Messages[^1].Images);
+        Assert.Equal("AAEC", image.Base64Data);
+    }
+
+    [Fact]
     public async Task Malformed_tool_arguments_are_answered_without_contacting_the_broker()
     {
         await NextOf<AgentReady>();

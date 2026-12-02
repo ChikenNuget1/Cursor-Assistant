@@ -57,13 +57,26 @@ Follow-ups found in this phase:
   tools but a GUI-driving agent could (same gap as section 7.6 of the architecture; closes with the
   installed layout).
 
-### Phase 3: Computer awareness
-- Windows.Graphics.Capture of the active window or monitor, on demand, downscaled
-- UI Automation snapshot of the focused window (names, roles, values) as structured context
-- Capture indicator on the companion; screen awareness pause in tray and menu
-- Black-frame / protected-content detection, then ask instead of guessing
+### Phase 3: Computer awareness (branch `feature/phase-3-screen-awareness`)
+- [x] `screen.read_window`: UI Automation reading of the active window (control names and values,
+      plus the visible text of the focused document), bounded by size, depth, and time; password
+      fields are never read
+- [x] `screen.capture`: on-demand GDI capture of the active window or its monitor, downscaled to
+      at most 1568 px / 1.15 MP and JPEG-encoded in memory; never written to disk ([ADR 0006](adr/0006-on-demand-gdi-capture.md))
+- [x] Blank / protected-content detection: blank frames are refused, and the model is told to ask
+- [x] The assistant's own windows are excluded from every capture (`WDA_EXCLUDEFROMCAPTURE`)
+- [x] Private applications (password managers, credential and UAC prompts, the assistant itself)
+      are never observed; the built-in entries cannot be removed by policy
+- [x] SCREEN badge lights on every observation; the screen-awareness pause blocks all three tools
+- [x] Screenshots travel to both providers as images; the capture tool is offered only to models
+      that can see images; a conversation restarts after 12 screenshots instead of editing history
+- [x] System prompt: read first, capture when visuals matter, never guess, ask when blocked
+- [x] Companion menu tests: "Read my active window" and "Screenshot my active window"
 
-**Milestone M3:** "What does this error mean?" works from screen context.
+**Milestone M3 (reached, pending a live API key):** "What does this error mean?" can be answered
+from screen context. Verified: UI Automation reading of a real window, real screen capture, own-window
+exclusion (100% visible to 0%), image transport to both providers against recorded requests.
+Not yet verified: a live conversation that uses the screen tools.
 
 ### Phase 4: Computer interaction
 - UIA-pattern executors (invoke, set value, toggle, expand, select, scroll)

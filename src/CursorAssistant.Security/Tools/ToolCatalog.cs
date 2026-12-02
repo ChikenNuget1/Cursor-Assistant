@@ -28,6 +28,27 @@ public static class ToolCatalog
         [],
         "Look at the active window");
 
+    public static readonly ToolDescriptor ReadWindow = new(
+        "screen.read_window",
+        "Read the text and controls of the window the user is working in through Windows accessibility. " +
+        "Precise and cheap for editors, terminals, browsers, documents, and dialogs. Games and custom-drawn " +
+        "apps expose little; use screen.capture for those.",
+        ToolCategory.Observation,
+        OperatingMode.Companion,
+        RiskLevel.ReadOnly,
+        [],
+        "Read the active window");
+
+    public static readonly ToolDescriptor CaptureScreen = new(
+        "screen.capture",
+        "Take a screenshot of the window the user is working in, or of the whole monitor, and see it. " +
+        "Use it when the answer depends on what something looks like, or when screen.read_window found too little.",
+        ToolCategory.Observation,
+        OperatingMode.Companion,
+        RiskLevel.ReadOnly,
+        [new ArgumentSpec("area", "'window' (default) for the active window, or 'screen' for its whole monitor.", Required: false, MaxLength: 16, AllowedValues: ["window", "screen"])],
+        "Take a screenshot");
+
     public static readonly ToolDescriptor OpenUrl = new(
         "browser.open_url",
         "Open a web page in the user's default browser. Only http and https addresses are accepted.",
@@ -77,7 +98,7 @@ public static class ToolCatalog
         "Delete {path}");
 
     public static IReadOnlyList<ToolDescriptor> All { get; } =
-        [Say, ActiveWindow, OpenUrl, LaunchApplication, ReadTextFile, CreateTextFile, DeleteFile];
+        [Say, ActiveWindow, ReadWindow, CaptureScreen, OpenUrl, LaunchApplication, ReadTextFile, CreateTextFile, DeleteFile];
 
     public static bool TryGet(string? name, out ToolDescriptor tool)
     {

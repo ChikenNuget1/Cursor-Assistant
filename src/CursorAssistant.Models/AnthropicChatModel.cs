@@ -201,6 +201,11 @@ public sealed class AnthropicChatModel : IChatModel
             {
                 case ChatRole.User:
                     pendingUser ??= [];
+                    foreach (ImageAttachment image in message.Images)
+                    {
+                        pendingUser.Add(Image(image));
+                    }
+
                     pendingUser.Add(new BetaTextBlockParam { Text = message.Text.Length > 0 ? message.Text : "(empty)" });
                     break;
 
@@ -209,7 +214,7 @@ public sealed class AnthropicChatModel : IChatModel
                     pendingUser.Add(new BetaToolResultBlockParam
                     {
                         ToolUseID = message.ToolCallId ?? string.Empty,
-                        Content = message.Text,
+                        Content = message.Images.Count == 0 ? message.Text : ToolResultBlocks(message),
                         IsError = message.IsError,
                     });
                     break;
@@ -229,6 +234,32 @@ public sealed class AnthropicChatModel : IChatModel
         FlushUser();
         return result;
     }
+
+    private static List<Block> ToolResultBlocks(ChatMessage message)
+    {
+        var blocks = new List<Block> { new BetaTextBlockParam { Text = message.Text.Length > 0 ? message.Text : "(no text)" } };
+        foreach (ImageAttachment image in message.Images)
+        {
+            blocks.Add(Image(image));
+        }
+
+        return blocks;
+    }
+
+    private static BetaImageBlockParam Image(ImageAttachment image) => new()
+    {
+        Source = new BetaBase64ImageSource
+        {
+            Data = image.Base64Data,
+            MediaType = image.MediaType switch
+            {
+                "image/png" => MediaType.ImagePng,
+                "image/gif" => MediaType.ImageGif,
+                "image/webp" => MediaType.ImageWebP,
+                _ => MediaType.ImageJpeg,
+            },
+        },
+    };
 
     private List<BetaContentBlockParam> AssistantContent(ChatMessage message)
     {

@@ -35,6 +35,9 @@ public sealed class PolicyDocument
 
     public List<string> BlockedApplications { get; set; } = [];
 
+    /// <summary>Applications whose windows the assistant never reads or captures.</summary>
+    public List<string> PrivateApplications { get; set; } = [];
+
     public List<string> AllowedUrlSchemes { get; set; } = [];
 
     public bool AllowPrivateNetworkUrls { get; set; }

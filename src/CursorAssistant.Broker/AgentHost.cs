@@ -374,7 +374,7 @@ public sealed class AgentHost : IAsyncDisposable
             {
                 var action = new ActionRequest(request.Tool ?? string.Empty, request.Arguments ?? new Dictionary<string, string>(), request.Rationale);
                 ActionResult result = await _actions.RequestAsync(action, ct).ConfigureAwait(false);
-                outcome = new ToolOutcome(request.CallId, result.Status, result.Message, result.Output);
+                outcome = new ToolOutcome(request.CallId, result.Status, result.Message, result.Output, result.Images.Count > 0 ? result.Images : null);
             }
             catch (OperationCanceledException)
             {
