@@ -58,7 +58,7 @@ public sealed class PermissionControllerTests : IDisposable
         PermissionDecision d = _env.CreateController().Evaluate(Request("app.launch", ("application", "notepad")), CoPilot);
 
         Assert.Equal(DecisionOutcome.RequiresConfirmation, d.Outcome);
-        Assert.Equal("Launch notepad", d.Summary);
+        Assert.Equal("Open notepad", d.Summary);
     }
 
     [Fact]

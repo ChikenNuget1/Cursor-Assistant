@@ -1,8 +1,11 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Windows.Threading;
 using CursorAssistant.App.Platform;
 using CursorAssistant.Core.Actions;
 using CursorAssistant.Core.Desktop;
+using CursorAssistant.Security;
+using CursorAssistant.Security.Applications;
 using CursorAssistant.Security.Gateway;
 using CursorAssistant.Security.Tools;
 using CursorAssistant.Vision;
@@ -156,21 +159,85 @@ internal sealed class OpenUrlExecutor : IToolExecutor
     }
 }
 
-/// <summary>Starts an allowlisted application by its policy-defined command. No arguments are ever passed.</summary>
-internal sealed class LaunchApplicationExecutor(IReadOnlyDictionary<string, string> allowed) : IToolExecutor
+/// <summary>
+/// Opens an application by name. An allowlisted name runs its policy command; any other name is
+/// matched against the Start menu, and the match is checked for what it really runs before the user
+/// is asked (always). The agent's text is only ever used to find the entry: no paths or arguments.
+/// </summary>
+internal sealed class LaunchApplicationExecutor(ApplicationGuard guard, InstalledApps installed) : IToolExecutor, IActionPreviewer
 {
+    private static readonly TimeSpan PreparedLifetime = TimeSpan.FromMinutes(5);
+
+    private readonly ConcurrentDictionary<Guid, Prepared> _prepared = new();
+
     public string ToolName => ToolCatalog.LaunchApplication.Name;
+
+    public async Task<ActionPreview> PreviewAsync(ValidatedAction action, CancellationToken cancellationToken)
+    {
+        foreach ((Guid id, Prepared old) in _prepared)
+        {
+            if (DateTime.UtcNow - old.At > PreparedLifetime)
+            {
+                _prepared.TryRemove(id, out _);
+            }
+        }
+
+        string requested = action.Argument("application");
+        ApplicationCheck check = guard.CheckLaunch(requested);
+        if (!check.IsAllowed)
+        {
+            return ActionPreview.Refuse(check.Reason, DenialKind.BlockedApplication);
+        }
+
+        if (check.Command is not null)
+        {
+            _prepared[action.RequestId] = new Prepared(check, null, DateTime.UtcNow);
+            return new ActionPreview($"Open {requested}", RiskLevel.Sensitive);
+        }
+
+        Func<InstalledApplication, bool> startable = a => guard.CheckInstalled(a).IsAllowed;
+        ApplicationMatch match = InstalledApplicationMatcher.Find(await installed.GetAsync(refresh: false, cancellationToken), requested, startable);
+        if (match.Application is null)
+        {
+            // It may have been installed since the list was read.
+            match = InstalledApplicationMatcher.Find(await installed.GetAsync(refresh: true, cancellationToken), requested, startable);
+        }
+
+        if (match.Application is not { } app)
+        {
+            return ActionPreview.Refuse(match.Problem!);
+        }
+
+        check = guard.CheckInstalled(app);
+        if (!check.IsAllowed)
+        {
+            return ActionPreview.Refuse(check.Reason, DenialKind.BlockedApplication);
+        }
+
+        _prepared[action.RequestId] = new Prepared(check, app, DateTime.UtcNow);
+        return new ActionPreview($"Open {app.Name}", RiskLevel.Sensitive) { AlwaysAsk = true };
+    }
 
     public Task<ActionResult> ExecuteAsync(ValidatedAction action, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string name = action.Argument("application");
-        if (!allowed.TryGetValue(name, out string? command))
+        if (!_prepared.TryRemove(action.RequestId, out Prepared? prepared))
         {
-            return Task.FromResult(ActionResult.Failure(action.RequestId, $"'{name}' is no longer on the allowlist."));
+            return Task.FromResult(ActionResult.Failure(action.RequestId, "This launch wasn't prepared. Ask again."));
         }
 
-        Process.Start(new ProcessStartInfo(command) { UseShellExecute = true })?.Dispose();
-        return Task.FromResult(ActionResult.Success(action.RequestId, $"Started {name}."));
+        // The approval may have taken a while: check the installed entry again right before starting it.
+        ApplicationCheck check = prepared.App is { } app ? guard.CheckInstalled(app) : prepared.Check;
+        if (!check.IsAllowed || check.Command is null)
+        {
+            return Task.FromResult(new ActionResult(action.RequestId, ActionStatus.Denied, check.Reason));
+        }
+
+        Process.Start(new ProcessStartInfo(check.Command) { UseShellExecute = true })?.Dispose();
+        return Task.FromResult(ActionResult.Success(
+            action.RequestId,
+            $"Asked Windows to open {check.Name}. It can take a few seconds to appear; use window.list or screen.read_window to continue."));
     }
+
+    private sealed record Prepared(ApplicationCheck Check, InstalledApplication? App, DateTime At);
 }

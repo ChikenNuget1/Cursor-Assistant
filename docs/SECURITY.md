@@ -119,6 +119,35 @@ From Co-pilot mode the assistant can click, type, press keys, scroll, and arrang
 * **Games stay untouched.** Fullscreen windows without a title bar (games, fullscreen video) are
   never operated, so games are never sent input.
 
+## Opening applications
+
+`app.launch` takes a name, never a path, a command line, or arguments
+([ADR 0008](adr/0008-launching-installed-applications.md)):
+
+* **Allowlisted names** (`allowedApplications`) run their policy command.
+* **Anything else in the Start menu**, when `launchInstalledApplications` is true (the built-in
+  default; a policy file that leaves it out means false, so existing policies keep their meaning).
+  The broker reads the Start menu's application list itself, matches the name (exactly, then by
+  whole words, never guessing between equally good matches), and checks what the entry really runs:
+  * a program is refused if it is blocked or private, a command-line program (read from its
+    executable header), an installer or uninstaller, something that restarts the computer or signs
+    the user out, or missing;
+  * a Store app gets the same checks on the program its package manifest names, and is refused if
+    the manifest can't be read;
+  * Steam games (`steam://rungameid/<number>` only) and File Explorer may open;
+  * shortcuts to documents, scripts, management consoles, web links, and system folders (Run,
+    Control Panel) are refused.
+* **It always asks.** Opening a Start-menu app asks in every mode, and the dialog names the app as
+  the Start menu shows it. The entry is checked again right before it starts, and it starts through
+  its Start-menu entry (`shell:AppsFolder\<id>`), so the only arguments are the ones the installed
+  shortcut already has.
+* Programs that need administrator rights show Windows' own UAC prompt, on the secure desktop, which
+  the assistant can neither see nor answer.
+
+Interpreters (Python, Node), automation tools (Power Automate), launchers (Command Palette,
+PowerToys Run), and MSYS2 shells are on the default blocked list, so they can be neither opened nor
+operated.
+
 ## Secrets and trusted settings
 
 * API keys are entered only in the trusted settings window, stored in Windows Credential Manager
@@ -174,8 +203,10 @@ and URL schemes other than http and https are never allowed.
   exact text and the window), the blocked list, the protected-window and protected-item checks,
   destructive escalation, and the OS ACL boundary of the installed layout. The window checks work from
   titles and names, so they are a strong heuristic, not a guarantee: the hard guarantee for the
-  assistant's own files is still the installed layout. An administrator who wants a tighter boundary
-  lists the allowed applications in `interactiveApplications`.
+  assistant's own files is still the installed layout. The assistant can also open most installed
+  applications (asking each time), so the same applies to apps it starts. An administrator who wants
+  a tighter boundary lists the allowed applications in `interactiveApplications` and sets
+  `launchInstalledApplications` to false.
 * **Hard links:** a hard link to a protected file inside an allowed directory cannot be detected from
   its path. File executors (Phase 6) will refuse to write files whose link count is above one and
   will re-verify the final path from the opened handle.

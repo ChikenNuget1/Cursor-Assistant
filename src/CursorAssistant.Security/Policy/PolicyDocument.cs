@@ -33,6 +33,13 @@ public sealed class PolicyDocument
 
     public Dictionary<string, string> AllowedApplications { get; set; } = [];
 
+    /// <summary>
+    /// Whether the assistant may also open any application in the Start menu that is not blocked,
+    /// private, a command-line program, or an installer, asking every time. Missing from a policy file
+    /// means false, so an existing policy keeps its meaning; the built-in defaults turn it on.
+    /// </summary>
+    public bool LaunchInstalledApplications { get; set; }
+
     public List<string> BlockedApplications { get; set; } = [];
 
     /// <summary>Applications whose windows the assistant never reads or captures.</summary>

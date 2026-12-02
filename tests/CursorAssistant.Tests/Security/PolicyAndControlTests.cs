@@ -60,6 +60,7 @@ public sealed class PolicyLoaderTests : IDisposable
         Assert.Equal(OperatingMode.CoPilot, policy.StartupMode);
         Assert.Equal(["browser.open_url", "companion.say"], policy.EnabledTools.Order());
         Assert.True(policy.AllowedApplications.ContainsKey("notepad"));
+        Assert.False(policy.LaunchInstalledApplications);
         Assert.Equal("Ctrl+Shift+F12", policy.EmergencyStopHotkey.ToString());
         Assert.DoesNotContain("%", policy.ReadRoots[0], StringComparison.Ordinal);
     }
@@ -122,6 +123,7 @@ public sealed class PolicyLoaderTests : IDisposable
         Assert.Equal(defaults.EnabledTools, sample.EnabledTools);
         Assert.Equal(defaults.BlockedApplications, sample.BlockedApplications);
         Assert.Equal(defaults.AllowedApplications.OrderBy(p => p.Key), sample.AllowedApplications.OrderBy(p => p.Key));
+        Assert.Equal(defaults.LaunchInstalledApplications, sample.LaunchInstalledApplications);
         Assert.Equal(defaults.DeniedRoots.Count, sample.DeniedRoots.Count);
         Assert.Equal(defaults.InteractiveApplications, sample.InteractiveApplications);
         Assert.Equal(defaults.AllowPointerFallback, sample.AllowPointerFallback);

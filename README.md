@@ -8,7 +8,7 @@ cannot change.
 > awareness, emergency stop, and the permission/security layer. Phase 2 added conversation: push-to-talk
 > voice with local speech recognition, spoken replies, typed questions, and DeepSeek or Anthropic
 > Claude in a sandboxed agent process. Phase 3 added screen awareness. Phase 4 lets the assistant
-> operate apps you allow: press buttons, type, scroll, and arrange windows, asking you first.
+> open and operate apps: press buttons, type, scroll, and arrange windows, asking you first.
 > See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Getting started
@@ -42,6 +42,10 @@ cannot change.
   asks before every action, and the approval dialog names the real button in the real app. Anything labelled Delete,
   Send, Pay, and the like always asks, even in Operator mode. If accessibility can't do it, it borrows
   your mouse or keyboard only after you've been idle, and stops the moment you touch them.
+- **Opening apps** (Co-pilot mode and up): ask it to open anything in your Start menu by name, such as
+  Google Chrome, Discord, or a Steam game. It asks every time. It never opens terminals, command-line
+  programs, system and security tools, installers or uninstallers, or shortcuts to files and web
+  links, and it never passes options to a program.
 
 - **Companion orb** that floats above your windows, never steals focus, can be dragged to any monitor,
   and remembers where you left it. Eight animated states (idle, listening, thinking, speaking,
@@ -102,7 +106,7 @@ an approval request. `--settings` opens the settings window at start.
 - Requests you make, and any tool results in the conversation, are processed by the AI provider you
   select in Settings.
 - The *Test the permission controller* submenu sends real requests through the gateway, exactly as the
-  AI will: some succeed, some need Co-pilot mode, *Launch Notepad* asks for your approval, and attempts
+  AI will: some succeed, some need Co-pilot mode, *Open Notepad* asks for your approval, and attempts
   to rewrite the assistant's own policy, read SSH keys, open `file://` links, or start PowerShell are
   always refused.
 

@@ -56,12 +56,19 @@
     "%APPDATA%\\Mozilla\\Firefox\\Profiles"
   ],
 
-  // Applications the assistant may start, by short name. It can never pass arguments.
+  // Applications the assistant may start by these short names, with the command given here.
+  // It can never pass arguments.
   "allowedApplications": {
     "notepad": "notepad.exe",
     "calculator": "calc.exe",
     "paint": "mspaint.exe"
   },
+
+  // true: the assistant may also open any other application in the Start menu by its name, asking
+  // every time. It refuses anything blocked or private, command-line programs, installers and
+  // uninstallers, apps that restart the computer, and shortcuts to documents, scripts, web links,
+  // or system folders. false (or missing): only the allowedApplications above.
+  "launchInstalledApplications": true,
 
   // Applications the assistant may operate (click, type, press keys), by process name.
   // Empty: any application that is not blocked or private, and it asks before every action there.
@@ -74,9 +81,10 @@
   // has been idle, and only if the control is visibly on top). Set to false to never touch the pointer.
   "allowPointerFallback": true,
 
-  // Never launched or operated: shells, the Start menu and search, system and security tools,
-  // process managers, and remote-control clients. The assistant itself, UAC, and credential prompts
-  // are always blocked in addition to this list.
+  // Never launched or operated: shells and terminals, script hosts, interpreters and automation
+  // tools, launchers (the Start menu, search, Command Palette, PowerToys Run), system and security
+  // tools, process managers, and remote-control clients. The assistant itself, UAC, and credential
+  // prompts are always blocked in addition to this list.
   "blockedApplications": [
     "cmd", "powershell", "pwsh", "powershell_ise", "wt", "windowsterminal", "openconsole", "conhost",
     "bash", "wsl", "mintty", "wscript", "cscript", "mshta", "rundll32", "regsvr32", "regedit", "reg",
@@ -85,7 +93,9 @@
     "sechealthui", "useraccountcontrolsettings", "systempropertiesadvanced",
     "systempropertiescomputername", "systempropertiesprotection", "systempropertiesremote",
     "systempropertiesperformance", "searchhost", "searchapp", "startmenuexperiencehost",
-    "mstsc", "msra", "quickassist"
+    "mstsc", "msra", "quickassist", "python", "pythonw", "py", "pyw", "node",
+    "microsoft.cmdpal.ui", "powertoys.powerlauncher", "pad.console.host", "msys2", "mingw32",
+    "mingw64", "ucrt64", "clang32", "clang64", "clangarm64"
   ],
 
   // Windows of these applications are never read, captured, or described. The assistant itself,

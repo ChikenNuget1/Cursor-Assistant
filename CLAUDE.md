@@ -53,8 +53,13 @@ where needed.
   protected-window and fullscreen checks, always-ask for unlisted apps, element re-validation). Never send input without `InputInjector.WaitForIdleAsync`, never type before
   `UiActions.TryFocus` confirms focus, and never make the Allow button in `ConfirmationWindow`
   invokable through UI Automation.
+- `app.launch` never hands the model's text to Windows: names are matched against the Start menu
+  (`InstalledApps`, `InstalledApplicationMatcher`) and the entry must pass
+  `ApplicationGuard.CheckInstalled`, which the executor runs again right before starting it.
 - `InteractionEndToEndTests` drive real Calculator and run only with `CURSOR_ASSISTANT_E2E=1`
-  (Calculator must be closed first). Desktop UI tests share the non-parallel `DesktopUiCollection`.
+  (Calculator must be closed first); so does the end-to-end test in `LaunchApplicationTests`, whose
+  other tests read this PC's real Start menu. Desktop UI tests share the non-parallel
+  `DesktopUiCollection`.
 - Settings files are sealed (`SettingsSeal`); write them only through their stores.
 - Credential Manager on the development machine refuses all writes (Win32 error 8; it is full of
   Xbox `XblGrts` tokens). The credential test reports that instead of failing, and the app falls

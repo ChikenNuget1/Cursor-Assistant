@@ -21,7 +21,8 @@ public static partial class InteractionSafety
         "delete", "remove", "erase", "wipe", "format", "uninstall", "discard", "don't save", "do not save",
         "dont save", "close without saving", "send", "submit", "post", "publish", "pay", "purchase", "buy",
         "order", "checkout", "check out", "transfer", "confirm", "sign out", "log out", "logout", "reset",
-        "overwrite", "replace all", "empty", "clear all", "terminate", "end task", "kill",
+        "overwrite", "replace all", "empty", "clear all", "terminate", "end task", "kill", "restart",
+        "reboot", "shut down", "shutdown",
     ];
 
     /// <summary>

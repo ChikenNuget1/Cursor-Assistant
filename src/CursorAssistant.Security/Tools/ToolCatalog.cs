@@ -60,12 +60,13 @@ public static class ToolCatalog
 
     public static readonly ToolDescriptor LaunchApplication = new(
         "app.launch",
-        "Start an application from the user's allowlist by its short name, for example 'notepad'.",
+        "Open an installed application by the name it has in the Start menu, for example 'Google Chrome' or 'Calculator'. " +
+        "It can't open files or web addresses or pass options; terminals, system tools, installers, and command-line programs are refused.",
         ToolCategory.Application,
         OperatingMode.CoPilot,
         RiskLevel.Sensitive,
-        [new ArgumentSpec("application", "Allowlisted application name.", Resource: ResourceKind.Application, MaxLength: 64)],
-        "Launch {application}");
+        [new ArgumentSpec("application", "The application's name as shown in the Start menu.", Resource: ResourceKind.Application, MaxLength: 64)],
+        "Open {application}");
 
     /// <summary>Keys and shortcuts the assistant may press. Clipboard shortcuts are excluded on purpose.</summary>
     public static readonly IReadOnlyList<string> AllowedKeys =
