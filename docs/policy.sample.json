@@ -14,6 +14,8 @@
   "enabledTools": [
     "companion.say",
     "screen.active_window",
+    "screen.read_window",
+    "screen.capture",
     "browser.open_url",
     "app.launch",
     "file.read_text",
@@ -61,6 +63,13 @@
     "wscript", "cscript", "mshta", "rundll32", "regsvr32", "regedit", "reg", "mmc", "msiexec",
     "schtasks", "taskschd", "sc", "netsh", "bcdedit", "wmic", "msconfig", "control", "certmgr",
     "systemsettings", "taskmgr"
+  ],
+
+  // Windows of these applications are never read, captured, or described. The assistant itself,
+  // UAC, and Windows credential prompts are always private in addition to this list.
+  "privateApplications": [
+    "keepass", "keepassxc", "1password", "bitwarden", "lastpass", "dashlane", "enpass",
+    "nordpass", "proton pass", "protonpass", "roboform", "keeper", "authy", "winauth"
   ],
 
   // Only http and https can ever be allowed; this list can narrow that to https only.

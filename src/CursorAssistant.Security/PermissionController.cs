@@ -60,7 +60,7 @@ public sealed class PermissionController
         Policy = policy;
         Paths = new PathGuard(resolver, policy.ReadRoots, policy.WriteRoots, policy.DeniedRoots, policy.ProtectedRoots);
         Urls = new UrlGuard(policy.AllowedUrlSchemes, policy.AllowPrivateNetworkUrls);
-        Applications = new ApplicationGuard(policy.AllowedApplications, policy.BlockedApplications);
+        Applications = new ApplicationGuard(policy.AllowedApplications, policy.BlockedApplications, policy.PrivateApplications);
     }
 
     public SecurityPolicy Policy { get; }
@@ -201,6 +201,18 @@ public sealed class PermissionController
                     if (value.Any(c => char.IsControl(c) && c is not '\n' and not '\r' and not '\t'))
                     {
                         return PermissionDecision.Deny(DenialKind.InvalidArguments, $"The argument '{spec.Name}' contains control characters.", tool);
+                    }
+
+                    if (spec.AllowedValues is { } allowed)
+                    {
+                        string? match = allowed.FirstOrDefault(a => string.Equals(a, value.Trim(), StringComparison.OrdinalIgnoreCase));
+                        if (match is null)
+                        {
+                            return PermissionDecision.Deny(DenialKind.InvalidArguments, $"The argument '{spec.Name}' must be one of: {string.Join(", ", allowed)}.", tool);
+                        }
+
+                        normalized[spec.Name] = match;
+                        break;
                     }
 
                     normalized[spec.Name] = value;

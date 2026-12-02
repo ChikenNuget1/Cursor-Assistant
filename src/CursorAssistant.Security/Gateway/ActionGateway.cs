@@ -138,7 +138,7 @@ public sealed class ActionGateway : IActionGateway
             var action = new ValidatedAction(request.RequestId, tool, decision.NormalizedArguments);
             ActionResult result = await executor.ExecuteAsync(action, linked.Token).ConfigureAwait(false);
             result = result with { RequestId = request.RequestId };
-            Audit("result", request, decision, result.Status.ToString(), result.Message);
+            Audit("result", request, decision, result.Status.ToString(), result.Message, result.Images.Count);
             return result;
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested)
@@ -162,7 +162,7 @@ public sealed class ActionGateway : IActionGateway
         return new ActionResult(request.RequestId, ActionStatus.Cancelled, message);
     }
 
-    private void Audit(string eventType, ActionRequest request, PermissionDecision decision, string outcome, string reason)
+    private void Audit(string eventType, ActionRequest request, PermissionDecision decision, string outcome, string reason, int images = 0)
     {
         _audit.Record(eventType, new Dictionary<string, string?>
         {
@@ -173,6 +173,7 @@ public sealed class ActionGateway : IActionGateway
             ["denial"] = decision.Denial == DenialKind.None ? null : decision.Denial.ToString(),
             ["reason"] = Truncate(reason, 512),
             ["arguments"] = DescribeArguments(request, decision.Tool),
+            ["images"] = images > 0 ? images.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
         });
     }
 

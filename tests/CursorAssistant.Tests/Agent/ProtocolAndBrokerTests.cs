@@ -28,6 +28,7 @@ public sealed class JsonLineChannelTests
             new ModelStreamFailed("r", "nope"),
             new ToolCallRequest("c", "t", "browser.open_url", new Dictionary<string, string> { ["url"] = "https://example.com" }, "why"),
             new ToolOutcome("c", ActionStatus.Denied, "no", null),
+            new ToolOutcome("c", ActionStatus.Succeeded, "Captured", null, [new ImageAttachment("image/jpeg", "AAEC")]),
             new SpeakText("t", "hello", true),
             new ActivityChanged("t", CompanionState.Thinking),
             new TurnFinished("t", "completed"),

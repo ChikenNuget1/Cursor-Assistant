@@ -18,6 +18,23 @@ public static class DefaultPolicy
         "consent", "credentialuibroker", "lsass", "winlogon", "logonui", "userinit", "secpol", "gpedit",
     };
 
+    /// <summary>
+    /// Programs the assistant can never observe, whatever the policy says: its own windows and the
+    /// Windows prompts that handle elevation and credentials.
+    /// </summary>
+    public static IReadOnlySet<string> HardPrivateApplications { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "cursorassistant", "cursorassistant.app", "cursorassistant.agent",
+        "consent", "credentialuibroker", "logonui", "lockapp",
+    };
+
+    /// <summary>Password managers and authenticators, never observed by default. Removable only by an administrator's policy.</summary>
+    public static IReadOnlyList<string> PrivateApplications { get; } =
+    [
+        "keepass", "keepassxc", "1password", "bitwarden", "lastpass", "dashlane", "enpass",
+        "nordpass", "proton pass", "protonpass", "roboform", "keeper", "authy", "winauth",
+    ];
+
     /// <summary>Shells, script hosts, and system configuration tools. Removable only by an administrator's policy.</summary>
     public static IReadOnlyList<string> BlockedApplications { get; } =
     [
@@ -72,6 +89,7 @@ public static class DefaultPolicy
                 ["paint"] = "mspaint.exe",
             },
             BlockedApplications = [.. BlockedApplications],
+            PrivateApplications = [.. PrivateApplications],
             AllowedUrlSchemes = ["https", "http"],
             AllowPrivateNetworkUrls = false,
             AutoApproveSensitiveInOperatorMode = false,

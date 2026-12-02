@@ -47,6 +47,9 @@ public sealed class SecurityPolicy
 
     public required IReadOnlySet<string> BlockedApplications { get; init; }
 
+    /// <summary>Applications whose windows are never observed. Built-in entries cannot be removed.</summary>
+    public required IReadOnlySet<string> PrivateApplications { get; init; }
+
     public required IReadOnlySet<string> AllowedUrlSchemes { get; init; }
 
     public required bool AllowPrivateNetworkUrls { get; init; }
@@ -74,6 +77,9 @@ public sealed class SecurityPolicy
         var blocked = new HashSet<string>(document.BlockedApplications.Select(Normalize), StringComparer.OrdinalIgnoreCase);
         blocked.UnionWith(DefaultPolicy.HardBlockedApplications);
 
+        var privateApps = new HashSet<string>(document.PrivateApplications.Select(Normalize), StringComparer.OrdinalIgnoreCase);
+        privateApps.UnionWith(DefaultPolicy.HardPrivateApplications);
+
         return new SecurityPolicy
         {
             Source = source,
@@ -86,6 +92,7 @@ public sealed class SecurityPolicy
             ProtectedRoots = [.. locations.SelfProtectedRoots],
             AllowedApplications = document.AllowedApplications.ToDictionary(p => Normalize(p.Key), p => p.Value.Trim(), StringComparer.OrdinalIgnoreCase),
             BlockedApplications = blocked,
+            PrivateApplications = privateApps,
             AllowedUrlSchemes = new HashSet<string>(
                 document.AllowedUrlSchemes.Where(s => s.Equals("http", StringComparison.OrdinalIgnoreCase) || s.Equals("https", StringComparison.OrdinalIgnoreCase)),
                 StringComparer.OrdinalIgnoreCase),

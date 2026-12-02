@@ -78,4 +78,4 @@ public sealed record ModelStreamCompleted(string RequestId, ChatMessage Message,
 
 public sealed record ModelStreamFailed(string RequestId, string Error) : AgentMessage;
 
-public sealed record ToolOutcome(string CallId, ActionStatus Status, string Message, string? Output) : AgentMessage;
+public sealed record ToolOutcome(string CallId, ActionStatus Status, string Message, string? Output, IReadOnlyList<ImageAttachment>? Images = null) : AgentMessage;

@@ -48,6 +48,7 @@ public enum AccessKind
 /// <param name="Access">For paths: whether the tool reads or writes.</param>
 /// <param name="MaxLength">Upper bound on the raw value length.</param>
 /// <param name="Sensitive">If true the value is never written to logs, only its length and hash.</param>
+/// <param name="AllowedValues">If set, the value must be one of these (case-insensitive) and is normalized to the listed spelling.</param>
 public sealed record ArgumentSpec(
     string Name,
     string Description,
@@ -55,7 +56,8 @@ public sealed record ArgumentSpec(
     ResourceKind? Resource = null,
     AccessKind Access = AccessKind.Read,
     int MaxLength = 2048,
-    bool Sensitive = false);
+    bool Sensitive = false,
+    IReadOnlyList<string>? AllowedValues = null);
 
 /// <summary>
 /// A tool the agent may request. Descriptors are compiled into the trusted catalog; the agent cannot

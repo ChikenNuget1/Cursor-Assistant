@@ -42,8 +42,8 @@ public sealed record ChatMessage
 
     public static ChatMessage User(string text) => new() { Role = ChatRole.User, Text = text };
 
-    public static ChatMessage ToolResult(string toolCallId, string text, bool isError) =>
-        new() { Role = ChatRole.Tool, ToolCallId = toolCallId, Text = text, IsError = isError };
+    public static ChatMessage ToolResult(string toolCallId, string text, bool isError, IReadOnlyList<ImageAttachment>? images = null) =>
+        new() { Role = ChatRole.Tool, ToolCallId = toolCallId, Text = text, IsError = isError, Images = images ?? [] };
 }
 
 /// <summary>Normalized reasons a model stopped generating.</summary>

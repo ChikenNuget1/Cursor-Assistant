@@ -13,13 +13,15 @@ namespace CursorAssistant.Models;
 /// <param name="Provider">Display name, also used to match replayable payloads (e.g. "DeepSeek").</param>
 /// <param name="BaseUrl">For example <c>https://api.deepseek.com</c>.</param>
 /// <param name="ReasoningEffort">DeepSeek thinking control: <c>none</c> (off), <c>low</c>, <c>high</c>, or null to send nothing.</param>
+/// <param name="SupportsImages">Whether the model accepts image input; if not, images are replaced by a short note.</param>
 public sealed record OpenAiCompatibleOptions(
     string Provider,
     string BaseUrl,
     string Model,
     string ApiKey,
     int MaxTokens = 8192,
-    string? ReasoningEffort = null);
+    string? ReasoningEffort = null,
+    bool SupportsImages = true);
 
 /// <summary>
 /// Streaming Chat Completions client for DeepSeek and other OpenAI-compatible services, written
@@ -124,24 +126,11 @@ public sealed class OpenAiCompatibleChatModel : IChatModel
     {
         switch (message.Role)
         {
-            case ChatRole.User when message.Images.Count == 0:
-                return new JsonObject { ["role"] = "user", ["content"] = message.Text };
-
             case ChatRole.User:
-                var parts = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = message.Text } };
-                foreach (ImageAttachment image in message.Images)
-                {
-                    parts.Add(new JsonObject
-                    {
-                        ["type"] = "image_url",
-                        ["image_url"] = new JsonObject { ["url"] = $"data:{image.MediaType};base64,{image.Base64Data}" },
-                    });
-                }
-
-                return new JsonObject { ["role"] = "user", ["content"] = parts };
+                return new JsonObject { ["role"] = "user", ["content"] = Content(message) };
 
             case ChatRole.Tool:
-                return new JsonObject { ["role"] = "tool", ["tool_call_id"] = message.ToolCallId, ["content"] = message.Text };
+                return new JsonObject { ["role"] = "tool", ["tool_call_id"] = message.ToolCallId, ["content"] = Content(message) };
 
             default:
                 // Replay our own provider's message verbatim so fields like reasoning_content survive.
@@ -164,6 +153,32 @@ public sealed class OpenAiCompatibleChatModel : IChatModel
 
                 return assistant;
         }
+    }
+
+    /// <summary>Plain text, or text plus image parts when the message carries images the model can see.</summary>
+    private JsonNode Content(ChatMessage message)
+    {
+        if (message.Images.Count == 0)
+        {
+            return JsonValue.Create(message.Text);
+        }
+
+        if (!_options.SupportsImages)
+        {
+            return JsonValue.Create(message.Text + $"\n({message.Images.Count} image(s) omitted: the selected model cannot see images.)");
+        }
+
+        var parts = new JsonArray { new JsonObject { ["type"] = "text", ["text"] = message.Text } };
+        foreach (ImageAttachment image in message.Images)
+        {
+            parts.Add(new JsonObject
+            {
+                ["type"] = "image_url",
+                ["image_url"] = new JsonObject { ["url"] = $"data:{image.MediaType};base64,{image.Base64Data}" },
+            });
+        }
+
+        return parts;
     }
 
     private static JsonObject WireToolCall(string id, string wireName, string arguments) => new()
